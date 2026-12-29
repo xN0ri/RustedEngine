@@ -78,9 +78,9 @@ impl ProgressBar {
         self
     }
 
-    /// Builder pattern: Sets explicit progress bar position `(x, y)` (alias for [`with_position`](ProgressBar::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit progress bar center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -174,12 +174,6 @@ impl ProgressBar {
         self
     }
 
-    /// Builder pattern: Sets progress bar to deactivated (`active = false`) (alias for [`deactivated`](ProgressBar::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets progress bar visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -216,6 +210,26 @@ impl ProgressBar {
         } else {
             self.progress = p;
             self.target_progress = p;
+        }
+    }
+
+    /// Returns the center position of the progress bar (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the progress bar (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Returns the bounding rectangle of the progress bar.
+    pub fn rect(&self) -> macroquad::math::Rect {
+        macroquad::math::Rect {
+            x: self.position.x,
+            y: self.position.y,
+            w: self.size.x,
+            h: self.size.y,
         }
     }
 }

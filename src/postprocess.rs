@@ -1,5 +1,4 @@
 use macroquad::{
-    camera::{Camera2D, set_camera, set_default_camera},
     color::WHITE,
     math::vec2,
     miniquad::ShaderSource,
@@ -119,32 +118,6 @@ impl SceneRenderTarget {
         let w = screen_width() as u32;
         let h = screen_height() as u32;
         self.width == w && self.height == h
-    }
-
-    /// Activates the render target as the current drawing target.
-    ///
-    /// ⚠️ **Deprecated:** Use `ctx.camera.begin_to_target(&rt.target)` to retain camera settings (zoom, target, shake).
-    #[deprecated(
-        note = "Use ctx.camera.begin_to_target(&rt.target) to retain camera properties (zoom, target, shake)"
-    )]
-    pub fn begin(&self) {
-        let cam = Camera2D {
-            zoom: vec2(2.0 / self.width as f32, 2.0 / self.height as f32),
-            target: vec2(self.width as f32 / 2.0, self.height as f32 / 2.0),
-            render_target: Some(self.target.clone()),
-            ..Default::default()
-        };
-        set_camera(&cam);
-    }
-
-    /// Concludes rendering to target and restores the default camera.
-    ///
-    /// ⚠️ **Deprecated:** Use `ctx.camera.end()` to restore the default camera state.
-    #[deprecated(
-        note = "Use ctx.camera.end() to restore camera state after begin_to_target()"
-    )]
-    pub fn end(&self) {
-        set_default_camera();
     }
 
     /// Renders the target texture to the screen applying the [`PostProcess`] material shader.

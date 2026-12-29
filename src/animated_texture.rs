@@ -94,9 +94,10 @@ impl AnimatedSprite {
         self
     }
 
-    /// Builder pattern: Sets explicit position `(x, y)` (alias for [`with_position`](AnimatedSprite::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self {
-        self.with_position(pos)
+    /// Builder pattern: Sets explicit animated sprite center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
+        self
     }
 
     /// Builder pattern: Sets explicit size `(width, height)`.
@@ -152,12 +153,6 @@ impl AnimatedSprite {
     pub fn deactivated(mut self) -> Self {
         self.active = false;
         self
-    }
-
-    /// Builder pattern: Sets component to deactivated (`active = false`) (alias).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
     }
 
     /// Builder pattern: Sets visibility.
@@ -221,6 +216,27 @@ impl AnimatedSprite {
             self.current_frame = index.min(self.frames.len() - 1);
             self.frame_timer = 0.0;
         }
+    }
+
+    /// Returns the center position of the animated sprite (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the animated sprite (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Rotates the animated sprite to face toward `target_pos`.
+    pub fn look_at(&mut self, target_pos: Vec2) {
+        let diff = target_pos - self.center();
+        self.rotation = diff.y.atan2(diff.x);
+    }
+
+    /// Returns a [`Circle`](crate::geometry::Circle) bounding approximation centered on the animated sprite.
+    pub fn circle(&self) -> crate::geometry::Circle {
+        crate::geometry::Circle::new(self.center(), self.size.x.min(self.size.y) * 0.5)
     }
 
     /// Returns the bounding rectangle.

@@ -9,7 +9,7 @@ use macroquad::{
 
 use crate::{
     actions::ActionMap, asset_manager::Assets, audio::Audio, camera::Camera, input::Input,
-    resources::Resources, scene::SceneManager, state::StateStore, time::Time,
+    resources::Resources, scene::{Scene, SceneManager}, state::StateStore, time::Time,
     trigger::TriggerSystem,
 };
 
@@ -79,12 +79,14 @@ pub struct Context {
     pub(crate) pending_spawn_ui: Vec<Box<dyn crate::world::Object>>,
     /// Pending deferred spawn queue for logic-layer objects.
     pub(crate) pending_spawn_logic: Vec<Box<dyn crate::world::Object>>,
+    /// Pending deferred UI text updates `(tag, text)` applied safely at the end of `World::update`.
+    pub(crate) pending_ui_text: Vec<(String, String)>,
     /// Internal active custom mouse cursor override.
     pub(crate) cursor: Option<CustomCursor>,
     /// Pending scene switch request name.
     pub(crate) pending_scene: Option<String>,
-    /// Pointer to active scene world instance during update pass.
-    pub(crate) world_ptr: Option<*mut crate::world::World>,
+    /// Name of the current active scene.
+    pub(crate) current_scene: String,
 }
 
 impl Context {
@@ -105,87 +107,37 @@ impl Context {
             pending_spawn: Vec::new(),
             pending_spawn_ui: Vec::new(),
             pending_spawn_logic: Vec::new(),
+            pending_ui_text: Vec::new(),
             cursor: None,
             pending_scene: None,
-            world_ptr: None,
+            current_scene: String::new(),
         }
     }
 
-    /// Returns current text content string of any UI component matching `tag` in the active world.
-    pub fn get_ui_text(&self, tag: &str) -> Option<String> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).get_ui_text(tag) }
-        } else {
-            None
-        }
-    }
-
-    /// Sets text content on all UI components matching `tag` in the active world.
-    pub fn set_ui_text(&mut self, tag: &str, text: impl Into<String>) {
-        if let Some(ptr) = self.world_ptr {
-            unsafe {
-                (*ptr).set_ui_text(tag, text);
-            }
-        }
-    }
-
-    /// Finds and downcasts the first UI object matching `tag` to immutable reference type `T` in active world.
-    pub fn get_ui<T: crate::world::Object + 'static>(&self, tag: &str) -> Option<&T> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).get_ui::<T>(tag) }
-        } else {
-            None
-        }
-    }
-
-    /// Finds and downcasts the first UI object matching `tag` to mutable reference type `T` in active world.
-    pub fn get_ui_mut<T: crate::world::Object + 'static>(&mut self, tag: &str) -> Option<&mut T> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).get_ui_mut::<T>(tag) }
-        } else {
-            None
-        }
-    }
-
-    /// Finds the nearest object matching `tag` to `pos` in the active world.
-    pub fn find_nearest(&self, pos: Vec2, tag: &str) -> Option<&dyn crate::world::Object> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).find_nearest(pos, tag) }
-        } else {
-            None
-        }
-    }
-
-    /// Finds all world-space objects whose bounding box is within `radius` of `center` in active world.
-    pub fn find_within_radius(&self, center: Vec2, radius: f32) -> Vec<&dyn crate::world::Object> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).find_within_radius(center, radius) }
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Finds all world-space objects matching `tag` in active world.
-    pub fn find_by_tag(&self, tag: &str) -> Vec<&dyn crate::world::Object> {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).find_by_tag(tag) }
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Counts world-space objects matching `tag` in active world.
-    pub fn count_by_tag(&self, tag: &str) -> usize {
-        if let Some(ptr) = self.world_ptr {
-            unsafe { (*ptr).count_by_tag(tag) }
-        } else {
-            0
-        }
+    /// Queues a safe deferred text update for all UI components matching `tag` in the active `World`.
+    /// Applied at the end of the current `World::update` pass (zero aliasing/UB risk).
+    pub fn set_ui_text(&mut self, tag: impl Into<String>, text: impl Into<String>) {
+        self.pending_ui_text.push((tag.into(), text.into()));
     }
 
     /// Requests a scene switch by name to be executed at the start of the next frame.
     pub fn switch_scene(&mut self, scene_name: impl Into<String>) {
         self.pending_scene = Some(scene_name.into());
+    }
+
+    /// Returns the name of the current active scene.
+    pub fn current_scene(&self) -> &str {
+        &self.current_scene
+    }
+
+    /// Returns `true` if the current active scene matches `scene_name`.
+    pub fn is_scene(&self, scene_name: impl AsRef<str>) -> bool {
+        self.current_scene == scene_name.as_ref()
+    }
+
+    /// Attempts to parse the current active scene name into a user-defined enum `E`.
+    pub fn current_scene_as<E: std::str::FromStr>(&self) -> Option<E> {
+        self.current_scene.parse::<E>().ok()
     }
 
     /// Returns the delta time in seconds for the current frame. Shorthand for `ctx.time.deltatime()`.
@@ -222,16 +174,12 @@ impl Context {
 
     /// Helper: Plays a background music track continuously by asset key.
     pub fn play_bgm(&mut self, name: &str) {
-        let mut audio = self.audio.clone();
-        audio.play_bgm(&self.assets, name);
-        self.audio = audio;
+        self.audio.play_bgm(&self.assets, name);
     }
 
     /// Helper: Stops the currently playing background music track.
     pub fn stop_bgm(&mut self) {
-        let mut audio = self.audio.clone();
-        audio.stop_bgm(&self.assets);
-        self.audio = audio;
+        self.audio.stop_bgm(&self.assets);
     }
 
     /// Sets global sound effects volume multiplier (0.0 to 1.0).
@@ -286,7 +234,8 @@ impl Context {
         self.state.get_bool(key)
     }
 
-    /// Checks if a boolean flag exists and is true. Shorthand for `ctx.state.has_flag(key)`.
+    /// Returns `true` if `key` exists in the state store (regardless of value or type).
+    /// Shorthand for `ctx.state.has_flag(key)`. Use [`Context::flag`] to read a boolean flag value.
     pub fn has_flag(&self, key: &str) -> bool {
         self.state.has_flag(key)
     }
@@ -414,19 +363,9 @@ impl Context {
         self.audio.play_varied(&self.assets, name, pitch_variance, volume_variance);
     }
 
-    /// Helper: Plays a sound effect with randomized volume variation (alias for [`play_sound_varied`](Context::play_sound_varied)).
-    pub fn play_varied(&self, name: &str, pitch_variance: f32, volume_variance: f32) {
-        self.play_sound_varied(name, pitch_variance, volume_variance);
-    }
-
     /// Helper: Plays a sound effect with rate limiting / throttling.
     pub fn play_sound_throttled(&mut self, name: &str, min_interval_secs: f32) {
         self.audio.play_throttled(&self.assets, name, min_interval_secs);
-    }
-
-    /// Helper: Plays a sound effect with rate limiting / throttling (alias for [`play_sound_throttled`](Context::play_sound_throttled)).
-    pub fn play_throttled(&mut self, name: &str, min_interval_secs: f32) {
-        self.play_sound_throttled(name, min_interval_secs);
     }
 
     // --- Time shortcuts ---
@@ -522,6 +461,11 @@ pub struct Engine {
     pub debug_key: Option<macroquad::input::KeyCode>,
     /// Whether the built-in debug overlay (FPS, frame time, entity counts) is rendered. Toggleable via `debug_key` (default `F3`).
     pub debug_overlay: bool,
+    /// Global per-frame logic callbacks that run on every frame across all scenes.
+    pub global_logic: Vec<Box<dyn FnMut(&mut Context)>>,
+    /// Optional fixed simulation timestep in seconds (e.g. `Some(1.0 / 60.0)`).
+    pub fixed_dt: Option<f32>,
+    fixed_accumulator: f32,
 }
 
 impl Engine {
@@ -529,9 +473,13 @@ impl Engine {
     ///
     /// Accepts a single [`Scene`], a `Vec<Scene>`, or a [`SceneManager`] directly.
     pub fn new(scenes: impl Into<SceneManager>) -> Self {
+        let sm = scenes.into();
+        let initial_scene = sm.scenes().first().map(|s| s.name().to_string()).unwrap_or_default();
+        let mut ctx = Context::new();
+        ctx.current_scene = initial_scene;
         Self {
-            ctx: Context::new(),
-            scene_manager: scenes.into(),
+            ctx,
+            scene_manager: sm,
             background_color: LIGHTGRAY,
             letterbox_color: macroquad::color::BLACK,
             post_process: None,
@@ -541,7 +489,62 @@ impl Engine {
             virtual_render_target: None,
             debug_key: Some(macroquad::input::KeyCode::F3),
             debug_overlay: false,
+            global_logic: Vec::new(),
+            fixed_dt: None,
+            fixed_accumulator: 0.0,
         }
+    }
+
+    /// Creates a new [`Engine`] hosting a single custom [`GameScene`](crate::scene::GameScene).
+    pub fn new_app(name: impl Into<String>, app: impl crate::scene::GameScene) -> Self {
+        Self::new(Scene::custom(name, app))
+    }
+
+    /// Convenience shortcut to run a single custom [`GameScene`](crate::scene::GameScene) directly.
+    pub async fn run_app(app: impl crate::scene::GameScene) {
+        let mut engine = Self::new_app("Main", app);
+        engine.run().await;
+    }
+
+    /// Creates an empty [`Engine`] without registered scenes.
+    pub fn empty() -> Self {
+        Self::new(SceneManager::new_empty())
+    }
+
+    /// Builder pattern: Configures a fixed simulation timestep (in Hz, e.g. `60.0`)
+    /// driving [`GameScene::fixed_update`](crate::scene::GameScene::fixed_update).
+    pub fn with_fixed_timestep(mut self, hz: f32) -> Self {
+        if hz > 0.0 {
+            self.fixed_dt = Some(1.0 / hz);
+        } else {
+            self.fixed_dt = None;
+        }
+        self
+    }
+
+    /// Registers a [`Scene`] with the engine's scene manager.
+    pub fn add_scene(&mut self, scene: Scene) {
+        if self.ctx.current_scene.is_empty() {
+            self.ctx.current_scene = scene.name().to_string();
+        }
+        self.scene_manager.add(scene);
+    }
+
+    /// Builder pattern: Registers a [`Scene`] with the engine.
+    pub fn with_scene(mut self, scene: Scene) -> Self {
+        self.add_scene(scene);
+        self
+    }
+
+    /// Builder pattern: Registers a global per-frame logic callback that runs on every frame across all scenes.
+    pub fn on_update<F: FnMut(&mut Context) + 'static>(mut self, callback: F) -> Self {
+        self.global_logic.push(Box::new(callback));
+        self
+    }
+
+    /// Registers a global per-frame logic callback on an existing [`Engine`].
+    pub fn add_logic<F: FnMut(&mut Context) + 'static>(&mut self, callback: F) {
+        self.global_logic.push(Box::new(callback));
     }
 
     /// Builder pattern: Enables or disables the built-in debug overlay (FPS, entity counts, camera pos).
@@ -619,18 +622,6 @@ impl Engine {
         self
     }
 
-    /// Builder pattern: Note — window resizability **cannot** be changed at runtime via this method.
-    /// Configure it at startup using [`Engine::conf`] or [`Engine::conf_custom`] instead.
-    ///
-    /// This method is kept as a no-op stub to avoid breaking API churn.
-    #[deprecated(
-        since = "0.5.0",
-        note = "Window resizability cannot be changed at runtime via with_resizable. Configure it at startup using Engine::conf or Engine::conf_custom instead."
-    )]
-    pub fn with_resizable(self, _enable: bool) -> Self {
-        self
-    }
-
     /// Builder pattern: Enables the virtual resolution + letterboxing pipeline.
     ///
     /// When set, the entire game (world + UI) renders into a fixed `width × height` render target,
@@ -683,27 +674,54 @@ impl Engine {
         (scale, ox, oy)
     }
 
+    /// Executes one logical simulation step (scene lifecycle, fixed updates, global logic, active scene update).
+    /// Useful for headless tests or custom main loops.
+    pub fn update_frame(&mut self) {
+        // 1. Ensure initial scene fires on_enter once, then process pending scene switches.
+        self.scene_manager.ensure_initial_entered(&mut self.ctx);
+        if let Some(scene_name) = self.ctx.pending_scene.take() {
+            self.scene_manager.switch_to(&scene_name);
+        }
+        self.scene_manager.update_pending(&mut self.ctx);
+
+        // 2. Update camera matrices (cache shake offsets).
+        let dt = self.ctx.time.deltatime();
+        self.ctx.camera.update(dt);
+
+        // 3. Fixed-timestep update pass (clamped dt to avoid spiral of death).
+        if let Some(fixed_dt) = self.fixed_dt {
+            self.fixed_accumulator += dt.min(0.25);
+            let scene = self.scene_manager.get_current_scene();
+            while self.fixed_accumulator >= fixed_dt {
+                scene.fixed_update(&mut self.ctx, fixed_dt);
+                self.fixed_accumulator -= fixed_dt;
+            }
+        }
+
+        // 4. Execute global engine logic (runs on every frame across all scenes).
+        for logic in &mut self.global_logic {
+            logic(&mut self.ctx);
+        }
+
+        // 5. Update active scene (World or custom GameScene).
+        let scene = self.scene_manager.get_current_scene();
+        scene.update(&mut self.ctx);
+    }
+
     /// Runs the main asynchronous game loop.
     ///
     /// # Execution Order Each Frame
-    /// 1. Process pending scene transitions.
-    /// 2. Update camera controller and cache matrices.
-    /// 3. Execute world and UI entity logic updates.
-    /// 4. Clear screen background.
-    /// 5. Render world objects (either through post-processing target or directly to world camera).
-    /// 6. Render screen-space UI layer.
-    /// 7. Render custom cursor overlay (if configured).
-    /// 8. Await next frame.
+    /// 1. Ensure initial scene entered & process pending scene transitions.
+    /// 2. Configure virtual resolution / mouse remapping (if enabled).
+    /// 3. Update camera controller and cache matrices.
+    /// 4. Run fixed-timestep updates (if configured), global logic, and active scene update.
+    /// 5. Clear screen background & render world + UI (with optional virtual resolution / post-processing).
+    /// 6. Render custom cursor & optional debug overlay.
+    /// 7. Rotate double-buffered events (`EventBus::advance_frame`) and await next frame.
     pub async fn run(&mut self) {
         loop {
             // Reset UI scale to default (1.0, Vec2::ZERO) at start of frame
             crate::ui::set_ui_scale(1.0, Vec2::ZERO);
-
-            // 1. Process pending scene switch requests
-            if let Some(scene_name) = self.ctx.pending_scene.take() {
-                self.scene_manager.switch_to(&scene_name);
-            }
-            self.scene_manager.update_pending(&mut self.ctx);
 
             // --- Virtual resolution setup (opt-in, no-op when None) ---
             if let Some((vw, vh)) = self.virtual_resolution {
@@ -716,15 +734,9 @@ impl Engine {
                 self.ctx.input.viewport = (scale, ox, oy);
             }
 
-            // 2. Update camera matrices (cache shake offsets)
-            let dt = self.ctx.time.deltatime();
-            self.ctx.camera.update(dt);
+            self.update_frame();
 
-            // 3. Update active world logic
-            let scene = self.scene_manager.get_current_scene();
-            scene.world_mut().update(&mut self.ctx);
-
-            // 4. Clear screen background
+            // Clear screen background
             clear_background(self.background_color);
 
             if let Some((vw, vh)) = self.virtual_resolution {
@@ -746,7 +758,7 @@ impl Engine {
                 // 5v. Render WORLD to VRT
                 self.ctx.camera.begin_to_target(&vrt.target);
                 clear_background(self.background_color);
-                self.scene_manager.get_current_scene().world_mut().draw();
+                self.scene_manager.get_current_scene().draw_world(&self.ctx);
                 self.ctx.camera.end();
 
                 // 6v. Render NON-TEXT UI to VRT using a flat virtual-coordinate camera.
@@ -757,7 +769,7 @@ impl Engine {
                     ..Default::default()
                 };
                 set_camera(&ui_to_vrt);
-                self.scene_manager.get_current_scene().world_mut().draw_ui_non_text();
+                self.scene_manager.get_current_scene().draw_ui_non_text(&self.ctx);
                 set_default_camera();
 
                 // 7v. Composite VRT (world + non-text UI) to real screen with letterbox
@@ -777,7 +789,7 @@ impl Engine {
 
                 // 8v. Render TEXT UI directly to native screen resolution to prevent blurry upscaling.
                 crate::ui::set_ui_scale(scale, vec2(ox, oy));
-                self.scene_manager.get_current_scene().world_mut().draw_ui_text_only();
+                self.scene_manager.get_current_scene().draw_ui_text_only(&self.ctx);
                 crate::ui::set_ui_scale(1.0, Vec2::ZERO);
             } else {
                 // ======================================================
@@ -798,7 +810,7 @@ impl Engine {
 
                     self.ctx.camera.begin_to_target(&rt.target);
                     clear_background(self.background_color);
-                    self.scene_manager.get_current_scene().world_mut().draw();
+                    self.scene_manager.get_current_scene().draw_world(&self.ctx);
                     self.ctx.camera.end();
 
                     // Apply fullscreen shader material
@@ -806,12 +818,12 @@ impl Engine {
                 } else {
                     // 5b. Direct world rendering pass
                     self.ctx.camera.begin();
-                    self.scene_manager.get_current_scene().world_mut().draw();
+                    self.scene_manager.get_current_scene().draw_world(&self.ctx);
                     self.ctx.camera.end();
                 }
 
                 // 6. Render UI layer in Screen Space (Top-Left origin at 0.0, 0.0)
-                self.scene_manager.get_current_scene().world_mut().draw_ui();
+                self.scene_manager.get_current_scene().draw_ui(&self.ctx);
             }
 
             // 7. Render custom cursor overlay
@@ -840,9 +852,8 @@ impl Engine {
                 let fps = self.ctx.time.fps();
                 let dt_ms = self.ctx.time.deltatime() * 1000.0;
                 let active_scene = self.scene_manager.get_current_scene().name().to_string();
-                let world_count = self.scene_manager.get_current_scene().world().objects().len();
-                let ui_count = self.scene_manager.get_current_scene().world().ui_objects().len();
-                let logic_count = self.scene_manager.get_current_scene().world().logic_objects().len();
+                let (world_count, ui_count, logic_count) =
+                    self.scene_manager.get_current_scene().entity_counts();
                 let mouse = self.ctx.input.mouse_position();
 
                 macroquad::shapes::draw_rectangle(10.0, 10.0, 260.0, 110.0, Color::new(0.0, 0.0, 0.0, 0.75));
@@ -859,7 +870,8 @@ impl Engine {
                 }
             }
 
-            // 8. Wait for next frame
+            // 8. Rotate double-buffered event queues and wait for next frame
+            self.ctx.events.advance_frame();
             next_frame().await;
         }
     }

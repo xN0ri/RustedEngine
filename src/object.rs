@@ -73,12 +73,16 @@ pub trait Clickable {
         self.click_rect().contains(m_world)
     }
 
-    /// Returns `true` if the mouse cursor is over the UI entity (**UI canvas space**, accounting for virtual resolution mouse remapping).
+    /// Returns `true` if the mouse cursor is over the UI entity (**UI canvas space**, accounting for virtual resolution mouse remapping and container draw offset).
     fn is_hovered_ui(&self, ctx: &Context) -> bool {
         if !self.is_active() {
             return false;
         }
-        self.click_rect().contains(ctx.input.mouse_position())
+        let offset = crate::ui::get_draw_offset();
+        let mut rect = self.click_rect();
+        rect.x += offset.x;
+        rect.y += offset.y;
+        rect.contains(ctx.input.mouse_position())
     }
 
     /// Returns `true` during the single frame the specified mouse button was pressed over the entity (**screen space**).
@@ -199,9 +203,9 @@ impl Sprite {
         self
     }
 
-    /// Builder pattern: Sets explicit sprite position `(x, y)` (alias for [`with_position`](Sprite::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit sprite center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -258,12 +262,6 @@ impl Sprite {
     pub fn deactivated(mut self) -> Self {
         self.active = false;
         self
-    }
-
-    /// Builder pattern: Sets the sprite to deactivated (`active = false`) (alias for [`deactivated`](Sprite::deactivated)).
-    #[deprecated(since = "0.1.0", note = "Use deactivated instead")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
     }
 
     /// Builder pattern: Sets sprite visibility.
@@ -377,12 +375,6 @@ impl Sprite {
     {
         Behavior::new(self, ()).update(func)
     }
-
-    /// Sets the position vector.
-    #[deprecated(since = "0.5.0", note = "Use `set_position()` instead")]
-    pub fn setpos(&mut self, pos: Vec2) {
-        self.position = pos;
-    }
 }
 
 impl Clickable for Sprite {
@@ -485,9 +477,9 @@ impl Rectangle {
         self
     }
 
-    /// Builder pattern: Sets explicit rectangle position `(x, y)` (alias for [`with_position`](Rectangle::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit rectangle center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -534,12 +526,6 @@ impl Rectangle {
         self
     }
 
-    /// Builder pattern: Sets rectangle to deactivated (`active = false`) (alias for [`deactivated`](Rectangle::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets rectangle visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -560,6 +546,37 @@ impl Rectangle {
     /// Returns `true` if the rectangle is active.
     pub fn is_active(&self) -> bool {
         self.active
+    }
+
+    /// Returns the center position of the rectangle (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the rectangle (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Rotates the rectangle to face toward `target_pos`.
+    pub fn look_at(&mut self, target_pos: Vec2) {
+        let diff = target_pos - self.center();
+        self.rotation = diff.y.atan2(diff.x);
+    }
+
+    /// Returns a [`Circle`](crate::geometry::Circle) bounding approximation centered on the rectangle.
+    pub fn circle(&self) -> crate::geometry::Circle {
+        crate::geometry::Circle::new(self.center(), self.size.x.min(self.size.y) * 0.5)
+    }
+
+    /// Returns the bounding rectangle [`Rect`].
+    pub fn rect(&self) -> Rect {
+        Rect {
+            x: self.position.x,
+            y: self.position.y,
+            w: self.size.x,
+            h: self.size.y,
+        }
     }
 
     /// Fluent constructor: wraps this rectangle in a [`Behavior`](crate::object::Behavior) with custom game `data`.
@@ -584,7 +601,21 @@ impl Object for Rectangle {
             return;
         }
         let pos = self.position + crate::ui::get_draw_offset();
-        draw_rectangle(pos.x, pos.y, self.size.x, self.size.y, self.color);
+        if self.rotation == 0.0 {
+            draw_rectangle(pos.x, pos.y, self.size.x, self.size.y, self.color);
+        } else {
+            macroquad::shapes::draw_rectangle_ex(
+                pos.x + self.size.x * 0.5,
+                pos.y + self.size.y * 0.5,
+                self.size.x,
+                self.size.y,
+                macroquad::shapes::DrawRectangleParams {
+                    offset: vec2(0.5, 0.5),
+                    rotation: self.rotation,
+                    color: self.color,
+                },
+            );
+        }
     }
 
     fn tag(&self) -> &str {
@@ -681,14 +712,6 @@ impl<Inner, Data> Behavior<Inner, Data> {
         self
     }
 
-    /// Builder pattern: Sets the inner entity position `(x, y)` (alias for [`with_position`](Behavior::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self
-    where
-        Inner: Object,
-    {
-        self.with_position(pos)
-    }
-
     /// Builder pattern: Sets the inner entity size `(width, height)`.
     pub fn with_size(mut self, size: Vec2) -> Self
     where
@@ -765,15 +788,6 @@ impl<Inner, Data> Behavior<Inner, Data> {
     {
         self.inner.set_active(false);
         self
-    }
-
-    /// Builder pattern: Sets the inner entity to deactivated (`active = false`) (alias for [`deactivated`](Behavior::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self
-    where
-        Inner: Object,
-    {
-        self.deactivated()
     }
 
     /// Builder pattern: Sets visibility of the inner entity.
@@ -1071,12 +1085,23 @@ pub type LogicObject<Data> = Logic<Data>;
 
 impl<Inner: Object + 'static, Data: 'static> Object for Behavior<Inner, Data> {
     fn update(&mut self, ctx: &mut Context) {
+        if !self.inner.is_active() || self.is_destroyed() {
+            return;
+        }
         self.inner.update(ctx);
         self.run_update(ctx);
     }
 
     fn draw(&self) {
         self.inner.draw();
+    }
+
+    fn draw_non_text(&self) {
+        self.inner.draw_non_text();
+    }
+
+    fn draw_text_only(&self) {
+        self.inner.draw_text_only();
     }
 
     fn tag(&self) -> &str {
@@ -1097,6 +1122,18 @@ impl<Inner: Object + 'static, Data: 'static> Object for Behavior<Inner, Data> {
 
     fn set_position(&mut self, pos: macroquad::math::Vec2) {
         self.inner.set_position(pos);
+    }
+
+    fn set_size(&mut self, size: macroquad::math::Vec2) {
+        self.inner.set_size(size);
+    }
+
+    fn is_fill_parent(&self) -> bool {
+        self.inner.is_fill_parent()
+    }
+
+    fn set_fill_parent(&mut self, fill: bool) {
+        self.inner.set_fill_parent(fill);
     }
 
     fn is_visible(&self) -> bool {
@@ -1122,6 +1159,18 @@ impl<Inner: Object + 'static, Data: 'static> Object for Behavior<Inner, Data> {
     fn destroy(&mut self) {
         self.destroyed = true;
         self.inner.destroy();
+    }
+
+    fn bounds(&self) -> Option<macroquad::math::Rect> {
+        self.inner.bounds()
+    }
+
+    fn center_pos(&self) -> Option<Vec2> {
+        self.inner.center_pos()
+    }
+
+    fn content_height(&self) -> Option<f32> {
+        self.inner.content_height()
     }
 
     fn is_text_layer(&self) -> bool {

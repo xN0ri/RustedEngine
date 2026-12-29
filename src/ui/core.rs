@@ -90,6 +90,24 @@ pub fn get_draw_offset() -> Vec2 {
     DRAW_OFFSET_STACK.with(|stack| stack.borrow().last().copied().unwrap_or(Vec2::ZERO))
 }
 
+/// RAII guard for pushing and automatically popping a UI draw offset.
+/// Guarantees the offset stack stays balanced even on early return or panic.
+pub struct DrawOffsetGuard;
+
+impl DrawOffsetGuard {
+    /// Pushes `offset` onto the draw offset stack (additive with parent offset).
+    pub fn new(offset: Vec2) -> Self {
+        push_draw_offset(offset);
+        Self
+    }
+}
+
+impl Drop for DrawOffsetGuard {
+    fn drop(&mut self) {
+        pop_draw_offset();
+    }
+}
+
 thread_local! {
     static UI_SCALE: std::cell::Cell<(f32, Vec2)> = const { std::cell::Cell::new((1.0, Vec2::ZERO)) };
 }
@@ -288,12 +306,6 @@ impl From<(f32, f32, f32, f32)> for Padding {
 
 /// Ergonomic constructor function for [`Padding`].
 pub fn padding(val: impl Into<Padding>) -> Padding {
-    val.into()
-}
-
-/// Legacy alias for [`padding`].
-#[deprecated(since = "0.5.0", note = "Use `padding()` or `Padding::new()` instead")]
-pub fn padd(val: impl Into<Padding>) -> Padding {
     val.into()
 }
 

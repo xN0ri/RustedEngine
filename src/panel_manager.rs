@@ -226,9 +226,14 @@ impl PanelManager {
     // -----------------------------------------------------------------------
 
     /// Processes input (drag/resize/focus) and calls `Panel::update` on all visible panels.
-    /// Called automatically when `PanelManager` is added as an [`Object`](crate::world::Object) to `World`.
+    /// Uses raw screen mouse coordinates. Prefer [`PanelManager::update_with_mouse`] (used automatically by `Object::update`)
+    /// when virtual resolution is active.
     pub fn update(&mut self, dt: f32) {
-        let mouse = Vec2::from(mouse_position());
+        self.update_with_mouse(dt, Vec2::from(mouse_position()));
+    }
+
+    /// Processes input using an explicit UI-space `mouse` position (supports virtual resolution).
+    pub fn update_with_mouse(&mut self, dt: f32, mouse: Vec2) {
         let lmb_pressed = is_mouse_button_pressed(MouseButton::Left);
         let lmb_down = is_mouse_button_down(MouseButton::Left);
 
@@ -340,7 +345,8 @@ impl Object for PanelManager {
             return;
         }
         let dt = ctx.time.deltatime();
-        self.update(dt);
+        let mouse = ctx.input.mouse_position();
+        self.update_with_mouse(dt, mouse);
     }
 
     fn draw(&self) {

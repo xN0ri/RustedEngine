@@ -19,6 +19,7 @@ pub use crate::{
     object::{Behavior, Clickable, GameObject, Logic, LogicObject, Rectangle, Side, Sprite},
     panel_manager::{DesktopWindow, Panel, PanelId, PanelManager, WindowPanel},
     particles::{Particle, ParticleEmitter},
+    pool::{Handle, Pool},
     postprocess::{PostProcess, SceneRenderTarget},
     resources::Resources,
     rng::{
@@ -29,7 +30,7 @@ pub use crate::{
         random_range_usize, random_sample, random_shuffle, random_sign, random_spread,
     },
     save_system::{SaveError, SaveSlotMeta, SaveSystem},
-    scene::{Scene, SceneChanged, SceneManager},
+    scene::{GameScene, Scene, SceneChanged, SceneManager},
     sequence::{Sequence, SequenceBuilder, Step},
     state::{StateStore, StateValue},
     tilemap::{TileCollision, Tilemap},

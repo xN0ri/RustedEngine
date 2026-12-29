@@ -125,9 +125,9 @@ impl Image {
         self
     }
 
-    /// Builder pattern: Sets explicit image position `(x, y)` (alias for [`with_position`](Image::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit image center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -212,12 +212,6 @@ impl Image {
         self
     }
 
-    /// Builder pattern: Sets image component to deactivated (`active = false`) (alias for [`deactivated`](Image::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -241,20 +235,30 @@ impl Image {
         self.visible
     }
 
-    /// Returns `true` if image is active.
-    pub fn is_active(&self) -> bool {
-        self.active
+    /// Returns the center position of the image (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
     }
-}
 
-impl Clickable for Image {
-    fn click_rect(&self) -> Rect {
+    /// Sets the center position of the image (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Returns the bounding rectangle of the image.
+    pub fn rect(&self) -> Rect {
         Rect {
             x: self.position.x,
             y: self.position.y,
             w: self.size.x,
             h: self.size.y,
         }
+    }
+}
+
+impl Clickable for Image {
+    fn click_rect(&self) -> Rect {
+        self.rect()
     }
     fn is_active(&self) -> bool {
         self.active
@@ -270,7 +274,7 @@ impl Object for Image {
         let mouse_clicked = is_mouse_button_pressed(MouseButton::Left)
             || ctx.input.is_mouse_button_pressed(macroquad::input::MouseButton::Left);
         if mouse_clicked {
-            let is_hovered = self.is_hovered_ui(ctx) || self.is_hovered() || self.is_hovered_ctx(ctx);
+            let is_hovered = self.is_hovered_ui(ctx);
             if is_hovered {
                 if let Some(ref mut callback) = self.on_click {
                     (callback)(ctx);
@@ -296,6 +300,40 @@ impl Object for Image {
                 child.set_position(self.position + offset);
             }
             child.update(ctx);
+        }
+    }
+
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        let pos = (self.position + get_draw_offset()).round();
+        if let Some(margins) = self.nine_slice_margins {
+            draw_nine_slice(&self.texture, pos, self.size, margins, self.tint);
+        } else {
+            draw_texture_ex(
+                &self.texture,
+                pos.x,
+                pos.y,
+                self.tint,
+                DrawTextureParams {
+                    source: Some(Rect::new(0.0, 0.0, self.texture.width(), self.texture.height())),
+                    dest_size: Some(self.size),
+                    ..Default::default()
+                },
+            );
+        }
+        for child in &self.children {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in &self.children {
+            child.draw_text_only();
         }
     }
 

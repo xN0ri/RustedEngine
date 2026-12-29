@@ -82,9 +82,21 @@ impl VBox {
         self
     }
 
-    /// Builder pattern: Sets explicit position `(x, y)` (alias for [`with_position`](VBox::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self {
-        self.with_position(pos)
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
+        self
+    }
+
+    /// Returns the center position of the layout container (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the layout container (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+        self.relayout();
     }
 
     /// Builder pattern: Sets explicit size `(width, height)`.
@@ -140,24 +152,39 @@ impl VBox {
         self
     }
 
-    /// Recalculates child positions and container size.
+    /// Recalculates child positions and container size (two-pass so `Center`/`End` use actual content width).
     pub fn relayout(&mut self) {
-        let mut cur_y = self.position.y + self.padding.top;
         let mut max_w: f32 = 0.0;
+        let mut heights = Vec::with_capacity(self.children.len());
+        let mut widths = Vec::with_capacity(self.children.len());
 
-        for child in self.children.iter_mut() {
+        for child in self.children.iter() {
             let bounds = child.bounds().unwrap_or(Rect::new(0.0, 0.0, 100.0, 20.0));
-            let cur_x = match self.align {
-                LayoutAlign::Start | LayoutAlign::Stretch => self.position.x + self.padding.left,
-                LayoutAlign::Center => self.position.x + self.padding.left + (self.size.x - bounds.w) * 0.5,
-                LayoutAlign::End => self.position.x + self.padding.left + (self.size.x - bounds.w),
-            };
-            child.set_position(vec2(cur_x, cur_y));
-            cur_y += bounds.h + self.spacing;
             max_w = max_w.max(bounds.w);
+            widths.push(bounds.w);
+            heights.push(bounds.h);
         }
 
-        let total_h = (cur_y - self.position.y - self.spacing + self.padding.bottom).max(0.0);
+        let align_w = self.size.x.max(max_w);
+        let mut cur_y = self.position.y + self.padding.top;
+
+        for (i, child) in self.children.iter_mut().enumerate() {
+            let w = widths[i];
+            let h = heights[i];
+            let cur_x = match self.align {
+                LayoutAlign::Start | LayoutAlign::Stretch => self.position.x + self.padding.left,
+                LayoutAlign::Center => self.position.x + self.padding.left + (align_w - w) * 0.5,
+                LayoutAlign::End => self.position.x + self.padding.left + (align_w - w),
+            };
+            child.set_position(vec2(cur_x, cur_y));
+            cur_y += h + self.spacing;
+        }
+
+        let total_h = if self.children.is_empty() {
+            self.padding.top + self.padding.bottom
+        } else {
+            (cur_y - self.position.y - self.spacing + self.padding.bottom).max(0.0)
+        };
         self.size = vec2(max_w + self.padding.left + self.padding.right, total_h);
     }
 }
@@ -172,6 +199,24 @@ impl Object for VBox {
         }
     }
 
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_text_only();
+        }
+    }
+
     fn draw(&self) {
         if !self.visible {
             return;
@@ -181,6 +226,9 @@ impl Object for VBox {
         }
     }
 
+    fn bounds(&self) -> Option<Rect> {
+        Some(Rect::new(self.position.x, self.position.y, self.size.x, self.size.y))
+    }
     fn set_position(&mut self, pos: Vec2) {
         self.position = pos;
         self.relayout();
@@ -199,6 +247,24 @@ impl Object for VBox {
     }
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+    }
+    fn is_active(&self) -> bool {
+        self.active
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+    fn get_children(&self) -> Vec<&dyn Object> {
+        self.children.iter().map(|c| c.as_ref()).collect()
+    }
+    fn get_children_mut<'a>(&'a mut self) -> Vec<&'a mut (dyn Object + 'static)> {
+        self.children.iter_mut().map(|c| c.as_mut()).collect()
     }
 }
 
@@ -253,9 +319,21 @@ impl HBox {
         self
     }
 
-    /// Builder pattern: Sets explicit position `(x, y)` (alias for [`with_position`](HBox::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self {
-        self.with_position(pos)
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
+        self
+    }
+
+    /// Returns the center position of the layout container (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the layout container (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+        self.relayout();
     }
 
     /// Builder pattern: Sets explicit size `(width, height)`.
@@ -304,24 +382,39 @@ impl HBox {
         self
     }
 
-    /// Recalculates child positions and container size.
+    /// Recalculates child positions and container size (two-pass so `Center`/`End` use actual content height).
     pub fn relayout(&mut self) {
-        let mut cur_x = self.position.x + self.padding.left;
         let mut max_h: f32 = 0.0;
+        let mut widths = Vec::with_capacity(self.children.len());
+        let mut heights = Vec::with_capacity(self.children.len());
 
-        for child in self.children.iter_mut() {
+        for child in self.children.iter() {
             let bounds = child.bounds().unwrap_or(Rect::new(0.0, 0.0, 100.0, 20.0));
-            let cur_y = match self.align {
-                LayoutAlign::Start | LayoutAlign::Stretch => self.position.y + self.padding.top,
-                LayoutAlign::Center => self.position.y + self.padding.top + (self.size.y - bounds.h) * 0.5,
-                LayoutAlign::End => self.position.y + self.padding.top + (self.size.y - bounds.h),
-            };
-            child.set_position(vec2(cur_x, cur_y));
-            cur_x += bounds.w + self.spacing;
             max_h = max_h.max(bounds.h);
+            widths.push(bounds.w);
+            heights.push(bounds.h);
         }
 
-        let total_w = (cur_x - self.position.x - self.spacing + self.padding.right).max(0.0);
+        let align_h = self.size.y.max(max_h);
+        let mut cur_x = self.position.x + self.padding.left;
+
+        for (i, child) in self.children.iter_mut().enumerate() {
+            let w = widths[i];
+            let h = heights[i];
+            let cur_y = match self.align {
+                LayoutAlign::Start | LayoutAlign::Stretch => self.position.y + self.padding.top,
+                LayoutAlign::Center => self.position.y + self.padding.top + (align_h - h) * 0.5,
+                LayoutAlign::End => self.position.y + self.padding.top + (align_h - h),
+            };
+            child.set_position(vec2(cur_x, cur_y));
+            cur_x += w + self.spacing;
+        }
+
+        let total_w = if self.children.is_empty() {
+            self.padding.left + self.padding.right
+        } else {
+            (cur_x - self.position.x - self.spacing + self.padding.right).max(0.0)
+        };
         self.size = vec2(total_w, max_h + self.padding.top + self.padding.bottom);
     }
 }
@@ -342,6 +435,24 @@ impl Object for HBox {
         }
     }
 
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_text_only();
+        }
+    }
+
     fn draw(&self) {
         if !self.visible {
             return;
@@ -351,6 +462,9 @@ impl Object for HBox {
         }
     }
 
+    fn bounds(&self) -> Option<Rect> {
+        Some(Rect::new(self.position.x, self.position.y, self.size.x, self.size.y))
+    }
     fn set_position(&mut self, pos: Vec2) {
         self.position = pos;
         self.relayout();
@@ -369,6 +483,24 @@ impl Object for HBox {
     }
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+    }
+    fn is_active(&self) -> bool {
+        self.active
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+    fn get_children(&self) -> Vec<&dyn Object> {
+        self.children.iter().map(|c| c.as_ref()).collect()
+    }
+    fn get_children_mut<'a>(&'a mut self) -> Vec<&'a mut (dyn Object + 'static)> {
+        self.children.iter_mut().map(|c| c.as_mut()).collect()
     }
 }
 
@@ -415,9 +547,40 @@ impl Grid {
         self
     }
 
-    /// Builder pattern: Sets explicit grid position `(x, y)` (alias for [`with_position`](Grid::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self {
-        self.with_position(pos)
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
+        self
+    }
+
+    /// Returns the computed total dimensions `(width, height)` of the grid.
+    pub fn size(&self) -> Vec2 {
+        let rows = if self.children.is_empty() {
+            1
+        } else {
+            (self.children.len() + self.columns - 1) / self.columns
+        };
+        let cols = self.columns.min(self.children.len().max(1));
+        let w = (cols as f32) * self.cell_size.x
+            + (cols.saturating_sub(1) as f32) * self.spacing.x
+            + self.padding.left
+            + self.padding.right;
+        let h = (rows as f32) * self.cell_size.y
+            + (rows.saturating_sub(1) as f32) * self.spacing.y
+            + self.padding.top
+            + self.padding.bottom;
+        vec2(w, h)
+    }
+
+    /// Returns the center position of the grid (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size() * 0.5
+    }
+
+    /// Sets the center position of the grid (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size() * 0.5;
+        self.relayout();
     }
 
     /// Builder pattern: Sets explicit number of columns.
@@ -496,6 +659,24 @@ impl Object for Grid {
         }
     }
 
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in self.children.iter() {
+            child.draw_text_only();
+        }
+    }
+
     fn draw(&self) {
         if !self.visible {
             return;
@@ -518,6 +699,28 @@ impl Object for Grid {
     }
     fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
+    }
+    fn is_active(&self) -> bool {
+        self.active
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn bounds(&self) -> Option<Rect> {
+        let s = self.size();
+        Some(Rect::new(self.position.x, self.position.y, s.x, s.y))
+    }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+    fn get_children(&self) -> Vec<&dyn Object> {
+        self.children.iter().map(|c| c.as_ref()).collect()
+    }
+    fn get_children_mut<'a>(&'a mut self) -> Vec<&'a mut (dyn Object + 'static)> {
+        self.children.iter_mut().map(|c| c.as_mut()).collect()
     }
 }
 
@@ -762,10 +965,20 @@ impl Container {
         self
     }
 
-    /// Builder pattern: Sets explicit container position `(x, y)` (alias for [`with_position`](Container::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
+    }
+
+    /// Returns the center position of the container (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the container (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
     }
 
     pub fn fill_parent(mut self) -> Self {
@@ -852,6 +1065,31 @@ impl Object for Container {
             let offset = align.compute_offset(self.size, child_size, self.padding);
             child.set_position(self.position + offset);
             child.update(ctx);
+        }
+    }
+
+    fn draw_non_text(&self) {
+        if !self.visible { return; }
+        let pos = self.position + get_draw_offset();
+        if let Some(bg) = self.bg_color {
+            draw_rectangle(pos.x, pos.y, self.size.x, self.size.y, bg);
+        }
+        if let Some(border) = self.border_color {
+            let bw = self.border_width;
+            draw_rectangle(pos.x, pos.y, self.size.x, bw, border);
+            draw_rectangle(pos.x, pos.y + self.size.y - bw, self.size.x, bw, border);
+            draw_rectangle(pos.x, pos.y, bw, self.size.y, border);
+            draw_rectangle(pos.x + self.size.x - bw, pos.y, bw, self.size.y, border);
+        }
+        if let Some(ref child) = self.child {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible { return; }
+        if let Some(ref child) = self.child {
+            child.draw_text_only();
         }
     }
 
@@ -964,10 +1202,21 @@ impl Column {
         self
     }
 
-    /// Builder pattern: Sets explicit column position `(x, y)` (alias for [`with_position`](Column::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
+    }
+
+    /// Returns the center position of the column (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the column (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+        self.layout_children();
     }
 
     /// Builder pattern: Sets explicit column size `(width, height)`.
@@ -1163,6 +1412,20 @@ impl Object for Column {
         }
     }
 
+    fn draw_non_text(&self) {
+        if !self.visible { return; }
+        for child in &self.children {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible { return; }
+        for child in &self.children {
+            child.draw_text_only();
+        }
+    }
+
     fn draw(&self) {
         if !self.visible { return; }
         for child in &self.children {
@@ -1261,10 +1524,21 @@ impl Row {
         self
     }
 
-    /// Builder pattern: Sets explicit row position `(x, y)` (alias for [`with_position`](Row::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
+    }
+
+    /// Returns the center position of the row (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the row (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+        self.layout_children();
     }
 
     /// Builder pattern: Sets explicit row size `(width, height)`.
@@ -1429,6 +1703,20 @@ impl Object for Row {
         self.layout_children();
         for child in &mut self.children {
             child.update(ctx);
+        }
+    }
+
+    fn draw_non_text(&self) {
+        if !self.visible { return; }
+        for child in &self.children {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible { return; }
+        for child in &self.children {
+            child.draw_text_only();
         }
     }
 
@@ -1646,9 +1934,21 @@ impl Div {
         self
     }
 
-    /// Builder pattern: Sets explicit position `(x, y)` (alias for [`with_position`](Div::with_position)).
-    pub fn with_pos(self, pos: Vec2) -> Self {
-        self.with_position(pos)
+    /// Builder pattern: Sets explicit center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
+        self
+    }
+
+    /// Returns the center position of the div container (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the div container (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+        self.relayout();
     }
 
     /// Builder pattern: Sets explicit container size `(width, height)`.
@@ -1684,11 +1984,6 @@ impl Div {
     pub fn with_background(mut self, color: Color) -> Self {
         self.background_color = Some(color);
         self
-    }
-
-    /// Builder pattern: Alias for [`with_background`](Div::with_background).
-    pub fn with_bg(self, color: Color) -> Self {
-        self.with_background(color)
     }
 
     /// Builder pattern: Sets background texture.
@@ -1883,7 +2178,7 @@ impl Object for Div {
         let mouse_clicked = macroquad::input::is_mouse_button_pressed(macroquad::input::MouseButton::Left)
             || ctx.input.is_mouse_button_pressed(macroquad::input::MouseButton::Left);
         if mouse_clicked {
-            let is_hovered = self.is_hovered_ui(ctx) || self.is_hovered() || self.is_hovered_ctx(ctx);
+            let is_hovered = self.is_hovered_ui(ctx);
             if is_hovered {
                 if let Some(ref mut callback) = self.on_click {
                     (callback)(ctx);
@@ -1899,6 +2194,53 @@ impl Object for Div {
 
         for child in &mut self.children {
             child.update(ctx);
+        }
+    }
+
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        let pos = (self.position + get_draw_offset()).round();
+        if let Some(ref texture) = self.background_texture {
+            if let Some(margins) = self.nine_slice_margins {
+                draw_nine_slice(texture, pos, self.size, margins, self.texture_tint);
+            } else {
+                draw_texture_ex(
+                    texture,
+                    pos.x,
+                    pos.y,
+                    self.texture_tint,
+                    DrawTextureParams {
+                        dest_size: Some(self.size),
+                        ..Default::default()
+                    },
+                );
+            }
+        } else if let Some(bg_color) = self.background_color {
+            draw_rectangle(pos.x, pos.y, self.size.x, self.size.y, bg_color);
+        }
+        if let Some(border_color) = self.border_color {
+            macroquad::shapes::draw_rectangle_lines(
+                pos.x,
+                pos.y,
+                self.size.x,
+                self.size.y,
+                self.border_width,
+                border_color,
+            );
+        }
+        for child in &self.children {
+            child.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for child in &self.children {
+            child.draw_text_only();
         }
     }
 

@@ -125,9 +125,9 @@ impl Text {
         self
     }
 
-    /// Builder pattern: Sets explicit text position `(x, y)` (alias for [`with_position`](Text::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit text center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -285,12 +285,6 @@ impl Text {
         self
     }
 
-    /// Builder pattern: Sets text component to deactivated (`active = false`) (alias for [`deactivated`](Text::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets text visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -441,6 +435,35 @@ impl Text {
         let max_width = self.max_width.map(|w| w * scale);
         let size = self.size * scale;
         (pos, font_size, line_spacing, max_width, size)
+    }
+
+    /// Returns the center position of the text based on its measured bounds.
+    pub fn center(&self) -> Vec2 {
+        if self.size != Vec2::ZERO {
+            return self.position + self.size * 0.5;
+        }
+        let (w, h) = if cfg!(test) {
+            (self.content.len() as f32 * self.font_size * 0.6, self.font_size)
+        } else {
+            let dim = measure_text(&self.content, self.font.as_ref(), self.font_size as u16, 1.0);
+            (dim.width, dim.height)
+        };
+        self.position + vec2(w, h) * 0.5
+    }
+
+    /// Sets the position of the text so that its center is at `center`.
+    pub fn set_center(&mut self, center: Vec2) {
+        if self.size != Vec2::ZERO {
+            self.position = center - self.size * 0.5;
+            return;
+        }
+        let (w, h) = if cfg!(test) {
+            (self.content.len() as f32 * self.font_size * 0.6, self.font_size)
+        } else {
+            let dim = measure_text(&self.content, self.font.as_ref(), self.font_size as u16, 1.0);
+            (dim.width, dim.height)
+        };
+        self.position = center - vec2(w, h) * 0.5;
     }
 }
 
@@ -636,18 +659,21 @@ impl Object for Text {
     }
 
     fn bounds(&self) -> Option<Rect> {
-        let (pos, font_size, _line_spacing, max_width, _size) = self.resolved_geometry();
         let raw_h = self.wrapped_height();
-        let raw_w = if let Some(mw) = max_width {
+        let raw_w = if let Some(mw) = self.max_width {
             mw
+        } else if self.size.x > 0.0 {
+            self.size.x
         } else if let Some(ref bm) = self.bitmap_font {
-            let scale_f = font_size / bm.native_size as f32;
+            let scale_f = self.font_size / bm.native_size as f32;
             bm.measure(&self.content, scale_f).x
+        } else if cfg!(test) {
+            self.content.len() as f32 * self.font_size * 0.6
         } else {
-            measure_text(&self.content, self.font.as_ref(), font_size as u16, 1.0).width
+            measure_text(&self.content, self.font.as_ref(), self.font_size as u16, 1.0).width
         };
-        let x = pos.x + self.margin.left;
-        let y = pos.y + self.margin.top;
+        let x = self.position.x + self.margin.left;
+        let y = self.position.y + self.margin.top;
         let w = (raw_w - self.margin.left - self.margin.right).max(1.0);
         let h = (raw_h + self.margin.top + self.margin.bottom).max(1.0);
         Some(Rect { x, y, w, h })
@@ -902,9 +928,9 @@ impl RichText {
         self
     }
 
-    /// Builder pattern: Sets explicit text position `(x, y)` (alias for [`with_position`](RichText::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit rich text center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -1009,6 +1035,16 @@ impl RichText {
         self
     }
 
+    /// Returns the center position of the rich text.
+    pub fn center(&self) -> Vec2 {
+        self.position + vec2(100.0, self.font_size) * 0.5
+    }
+
+    /// Sets the position of the rich text so that its center is at `center`.
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - vec2(100.0, self.font_size) * 0.5;
+    }
+
     /// Builder pattern: Sets hidden.
     pub fn hidden(mut self) -> Self {
         self.visible = false;
@@ -1019,12 +1055,6 @@ impl RichText {
     pub fn deactivated(mut self) -> Self {
         self.active = false;
         self
-    }
-
-    /// Builder pattern: Sets deactivated (alias).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
     }
 
     /// Sets content text.

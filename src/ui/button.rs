@@ -91,9 +91,9 @@ impl Button {
         self
     }
 
-    /// Builder pattern: Sets explicit button position `(x, y)` (alias for [`with_position`](Button::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit button center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -249,12 +249,6 @@ impl Button {
         self
     }
 
-    /// Builder pattern: Sets button component to deactivated (`active = false`) (alias for [`deactivated`](Button::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets button visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -275,6 +269,16 @@ impl Button {
     /// Returns `true` if button is active.
     pub fn is_active(&self) -> bool {
         self.active
+    }
+
+    /// Returns the center position of the button (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the button (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
     }
 
     /// Returns the bounding rectangle of the button.
@@ -300,17 +304,18 @@ impl Clickable for Button {
 impl Object for Button {
     fn update(&mut self, ctx: &mut Context) {
         if !self.active || !self.visible {
+            self.was_hovered = false;
             return;
         }
 
-        let is_currently_hovered = self.is_hovered_ui(ctx) || self.is_hovered_ctx(ctx);
+        let is_currently_hovered = self.is_hovered_ui(ctx);
         if is_currently_hovered && !self.was_hovered && let Some(ref sound) = self.hover_sound {
             ctx.audio.play(&ctx.assets, sound);
         }
         self.was_hovered = is_currently_hovered;
 
-        let mouse_clicked = is_mouse_button_pressed(MouseButton::Left)
-            || ctx.input.is_mouse_button_pressed(macroquad::input::MouseButton::Left);
+        let mouse_clicked = ctx.input.is_mouse_button_pressed(MouseButton::Left)
+            || is_mouse_button_pressed(MouseButton::Left);
         if is_currently_hovered && mouse_clicked {
             if let Some(ref sound) = self.click_sound {
                 ctx.audio.play(&ctx.assets, sound);
@@ -326,7 +331,7 @@ impl Object for Button {
             return;
         }
         let pos = self.position + get_draw_offset();
-        let hovered = self.is_hovered();
+        let hovered = self.was_hovered;
         let bg_color = if hovered {
             self.hover_color
         } else {

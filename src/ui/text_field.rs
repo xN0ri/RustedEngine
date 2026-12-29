@@ -137,9 +137,9 @@ impl TextField {
         self
     }
 
-    /// Builder pattern: Sets explicit text field position `(x, y)` (alias for [`with_position`](TextField::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit text field center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -364,12 +364,6 @@ impl TextField {
         self
     }
 
-    /// Builder pattern: Sets text field to deactivated (`active = false`) (alias for [`deactivated`](TextField::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets text field visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -405,6 +399,16 @@ impl TextField {
         }
     }
 
+    /// Returns the center position of the text field (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the text field (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
     /// Returns bounding rectangle of the text field.
     pub fn rect(&self) -> Rect {
         let pos = self.position + get_draw_offset();
@@ -436,7 +440,7 @@ impl Object for TextField {
             || ctx.input.is_mouse_button_pressed(macroquad::input::MouseButton::Left);
 
         if mouse_clicked {
-            let is_hovered = self.is_hovered_ui(ctx) || self.is_hovered() || self.is_hovered_ctx(ctx);
+            let is_hovered = self.is_hovered_ui(ctx);
             if is_hovered {
                 self.focused = true;
                 self.cursor_timer = 0.0;

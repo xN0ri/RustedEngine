@@ -8,33 +8,108 @@ pub struct SceneChanged {
     pub to: String,
 }
 
-/// Discrete game scene containing a [`World`] layer instance.
+/// Trait for custom, strongly-typed game scenes (Inversion of Control).
+///
+/// Implement this trait on your own struct when you want full Rust type safety,
+/// direct entity-to-entity interaction (e.g. with [`Pool<T>`](crate::pool::Pool) and
+/// [`Handle<T>`](crate::pool::Handle)), and zero `Box<dyn Object>` / downcasting overhead.
+/// Works for any genre: clickers, MOBAs, platformers, roguelikes, strategy, etc.
+///
+/// Use [`Scene::custom`] to add it to a [`SceneManager`], or [`Engine::run_app`](crate::engine::Engine::run_app)
+/// for single-scene games.
+///
+/// # Example
+/// ```rust,ignore
+/// struct MobaMatch {
+///     units: Pool<Unit>,
+///     projectiles: Pool<Projectile>,
+/// }
+///
+/// impl GameScene for MobaMatch {
+///     fn fixed_update(&mut self, ctx: &mut Context, dt: f32) {
+///         // Deterministic physics / combat step
+///     }
+///     fn update(&mut self, ctx: &mut Context) {
+///         // Input, camera, spawning
+///     }
+///     fn draw_world(&self, ctx: &Context) {
+///         // Draw units and projectiles
+///     }
+///     fn draw_ui(&self, ctx: &Context) {
+///         // Draw HUD
+///     }
+/// }
+/// ```
+pub trait GameScene: 'static {
+    /// Called once when this scene becomes active (including for the initial scene).
+    fn on_enter(&mut self, _ctx: &mut Context) {}
+
+    /// Called on a fixed timestep when [`Engine::with_fixed_timestep`](crate::engine::Engine::with_fixed_timestep) is configured.
+    fn fixed_update(&mut self, _ctx: &mut Context, _dt: f32) {}
+
+    /// Called once per frame for gameplay logic, input handling, and state updates.
+    fn update(&mut self, _ctx: &mut Context) {}
+
+    /// Called once per frame inside the active 2D world camera pass.
+    fn draw_world(&self, _ctx: &Context) {}
+
+    /// Called once per frame in screen space (UI layer) when virtual resolution is disabled.
+    fn draw_ui(&self, _ctx: &Context) {}
+
+    /// Called for non-text UI pass when virtual resolution is enabled. Defaults to [`draw_ui`](GameScene::draw_ui).
+    fn draw_ui_non_text(&self, ctx: &Context) {
+        self.draw_ui(ctx);
+    }
+
+    /// Called for native-resolution text UI pass when virtual resolution is enabled.
+    fn draw_ui_text_only(&self, _ctx: &Context) {}
+
+    /// Called just before switching away from this scene.
+    fn on_exit(&mut self, _ctx: &mut Context) {}
+}
+
+enum SceneContent {
+    World(World),
+    Custom(Box<dyn GameScene>),
+}
+
+/// Discrete game scene containing either a declarative [`World`] or a custom [`GameScene`].
 pub struct Scene {
     name: String,
-    world: World,
+    content: SceneContent,
     on_enter: Option<Box<dyn FnMut(&mut Context) + 'static>>,
     on_exit: Option<Box<dyn FnMut(&mut Context) + 'static>>,
 }
 
 impl Scene {
-    /// Creates a new [`Scene`] with the given name and [`World`].
+    /// Creates a new declarative [`Scene`] with the given name and [`World`].
     pub fn new(name: impl Into<String>, world: World) -> Self {
         Self {
-            world,
             name: name.into(),
+            content: SceneContent::World(world),
             on_enter: None,
             on_exit: None,
         }
     }
 
-    /// Creates a new empty [`Scene`] with an unpopulated [`World`].
+    /// Creates a new empty declarative [`Scene`] with an unpopulated [`World`].
     pub fn new_empty(name: impl Into<String>) -> Self {
+        Self::new(name, World::new())
+    }
+
+    /// Creates a new [`Scene`] backed by a custom [`GameScene`] implementation.
+    pub fn custom(name: impl Into<String>, handler: impl GameScene) -> Self {
         Self {
             name: name.into(),
-            world: World::new(),
+            content: SceneContent::Custom(Box::new(handler)),
             on_enter: None,
             on_exit: None,
         }
+    }
+
+    /// Returns `true` if this scene is backed by a custom [`GameScene`].
+    pub fn is_custom(&self) -> bool {
+        matches!(self.content, SceneContent::Custom(_))
     }
 
     /// Attaches an `on_enter` callback triggered when this scene becomes active.
@@ -50,38 +125,110 @@ impl Scene {
         self
     }
 
-    /// Attaches an `on_exit` callback (alias for [`on_exit`](Scene::on_exit)).
-    pub fn on_exit_hook<F: FnMut(&mut Context) + 'static>(self, callback: F) -> Self {
-        self.on_exit(callback)
-    }
-
-    /// Internal: Triggers the `on_enter` callback if set.
+    /// Internal: Triggers `on_enter` on both the custom handler (if any) and attached callback.
     pub fn trigger_on_enter(&mut self, ctx: &mut Context) {
+        if let SceneContent::Custom(ref mut handler) = self.content {
+            handler.on_enter(ctx);
+        }
         if let Some(ref mut cb) = self.on_enter {
             (cb)(ctx);
         }
     }
 
-    /// Internal: Triggers the `on_exit` callback if set.
+    /// Internal: Triggers `on_exit` on both the custom handler (if any) and attached callback.
     pub fn trigger_on_exit(&mut self, ctx: &mut Context) {
+        if let SceneContent::Custom(ref mut handler) = self.content {
+            handler.on_exit(ctx);
+        }
         if let Some(ref mut cb) = self.on_exit {
             (cb)(ctx);
         }
     }
 
+    /// Runs fixed-timestep update (invoked for custom [`GameScene`] scenes).
+    pub fn fixed_update(&mut self, ctx: &mut Context, dt: f32) {
+        if let SceneContent::Custom(ref mut handler) = self.content {
+            handler.fixed_update(ctx, dt);
+        }
+    }
+
+    /// Updates the scene for the current frame.
+    pub fn update(&mut self, ctx: &mut Context) {
+        match &mut self.content {
+            SceneContent::World(world) => world.update(ctx),
+            SceneContent::Custom(handler) => {
+                crate::trigger::TriggerSystem::run_all(ctx);
+                handler.update(ctx);
+            }
+        }
+    }
+
+    /// Renders the scene's world-space layer inside the active camera pass.
+    pub fn draw_world(&self, ctx: &Context) {
+        match &self.content {
+            SceneContent::World(world) => world.draw(),
+            SceneContent::Custom(handler) => handler.draw_world(ctx),
+        }
+    }
+
+    /// Renders the scene's screen-space UI layer.
+    pub fn draw_ui(&self, ctx: &Context) {
+        match &self.content {
+            SceneContent::World(world) => world.draw_ui(),
+            SceneContent::Custom(handler) => handler.draw_ui(ctx),
+        }
+    }
+
+    /// Renders the non-text UI pass (used with virtual resolution).
+    pub fn draw_ui_non_text(&self, ctx: &Context) {
+        match &self.content {
+            SceneContent::World(world) => world.draw_ui_non_text(),
+            SceneContent::Custom(handler) => handler.draw_ui_non_text(ctx),
+        }
+    }
+
+    /// Renders the text-only UI pass at native resolution (used with virtual resolution).
+    pub fn draw_ui_text_only(&self, ctx: &Context) {
+        match &self.content {
+            SceneContent::World(world) => world.draw_ui_text_only(),
+            SceneContent::Custom(handler) => handler.draw_ui_text_only(ctx),
+        }
+    }
+
+    /// Returns `(world_count, ui_count, logic_count)` for debug overlay reporting.
+    pub fn entity_counts(&self) -> (usize, usize, usize) {
+        match &self.content {
+            SceneContent::World(world) => (
+                world.objects().len(),
+                world.ui_objects().len(),
+                world.logic_objects().len(),
+            ),
+            SceneContent::Custom(_) => (0, 0, 0),
+        }
+    }
+
     /// Adds a new entity to the scene's world-space layer.
+    ///
+    /// # Panics
+    /// Panics if called on a custom [`GameScene`] created via [`Scene::custom`].
     pub fn add<O: Object + 'static>(&mut self, object: O) {
-        self.world.add(object);
+        self.world_mut().add(object);
     }
 
     /// Adds a new UI entity to the scene's screen-space UI layer.
+    ///
+    /// # Panics
+    /// Panics if called on a custom [`GameScene`] created via [`Scene::custom`].
     pub fn add_ui<O: Object + 'static>(&mut self, object: O) {
-        self.world.add_ui(object);
+        self.world_mut().add_ui(object);
     }
 
     /// Adds a scripted [`Sequence`](crate::sequence::Sequence) to the scene.
+    ///
+    /// # Panics
+    /// Panics if called on a custom [`GameScene`] created via [`Scene::custom`].
     pub fn add_sequence(&mut self, sequence: crate::sequence::Sequence) {
-        self.world.add_sequence(sequence);
+        self.world_mut().add_sequence(sequence);
     }
 
     /// Returns the scene identifier name.
@@ -89,20 +236,38 @@ impl Scene {
         &self.name
     }
 
+    /// Returns `Some(&World)` for declarative world scenes, or `None` for custom [`GameScene`]s.
+    pub fn try_world(&self) -> Option<&World> {
+        match &self.content {
+            SceneContent::World(w) => Some(w),
+            SceneContent::Custom(_) => None,
+        }
+    }
+
+    /// Returns `Some(&mut World)` for declarative world scenes, or `None` for custom [`GameScene`]s.
+    pub fn try_world_mut(&mut self) -> Option<&mut World> {
+        match &mut self.content {
+            SceneContent::World(w) => Some(w),
+            SceneContent::Custom(_) => None,
+        }
+    }
+
     /// Returns a read-only reference to the scene's [`World`].
+    ///
+    /// # Panics
+    /// Panics if this scene was created via [`Scene::custom`].
     pub fn world(&self) -> &World {
-        &self.world
+        self.try_world()
+            .expect("Scene::world() called on a custom GameScene (use try_world() instead)")
     }
 
     /// Returns a mutable reference to the scene's [`World`].
+    ///
+    /// # Panics
+    /// Panics if this scene was created via [`Scene::custom`].
     pub fn world_mut(&mut self) -> &mut World {
-        &mut self.world
-    }
-
-    /// Returns a mutable reference to the scene's [`World`] (alias for [`world_mut`](Scene::world_mut)).
-    #[deprecated(since = "0.5.0", note = "Use `world_mut()` instead")]
-    pub fn get_world(&mut self) -> &mut World {
-        &mut self.world
+        self.try_world_mut()
+            .expect("Scene::world_mut() called on a custom GameScene (use try_world_mut() instead)")
     }
 }
 
@@ -112,6 +277,7 @@ pub struct SceneManager {
     current_scene: usize,
     scenes: Vec<Scene>,
     pending_scene: Option<usize>,
+    initial_entered: bool,
 }
 
 impl SceneManager {
@@ -126,6 +292,7 @@ impl SceneManager {
             current_scene: 0,
             scenes,
             pending_scene: None,
+            initial_entered: false,
         }
     }
 
@@ -138,6 +305,8 @@ impl SceneManager {
     pub fn load_scene(&mut self, id: usize) {
         if id < self.scenes.len() {
             self.pending_scene = Some(id);
+        } else {
+            eprintln!("[RustedEngine SceneManager] Invalid scene index {}", id);
         }
     }
 
@@ -147,13 +316,21 @@ impl SceneManager {
             self.pending_scene = Some(pos);
             true
         } else {
+            eprintln!("[RustedEngine SceneManager] Unknown scene '{}'", name);
             false
         }
     }
 
-    /// Alias for [`switch_to`](SceneManager::switch_to). Schedules scene switch by name.
-    pub fn set_current(&mut self, name: &str) -> bool {
-        self.switch_to(name)
+    /// Ensures the initial scene's `on_enter` lifecycle hook runs exactly once.
+    pub fn ensure_initial_entered(&mut self, ctx: &mut Context) {
+        if !self.initial_entered && !self.scenes.is_empty() {
+            self.initial_entered = true;
+            let name = self.scenes[self.current_scene].name().to_string();
+            ctx.current_scene = name.clone();
+            ctx.events.emit_signal("sys:scene_loaded");
+            ctx.events.emit_signal(format!("sys:enter_scene_{}", name));
+            self.scenes[self.current_scene].trigger_on_enter(ctx);
+        }
     }
 
     /// Internal: Applies queued scene transitions at frame boundaries.
@@ -173,7 +350,9 @@ impl SceneManager {
             self.scenes[self.current_scene].trigger_on_exit(ctx);
 
             self.current_scene = next;
+            self.initial_entered = true;
             let new_name = self.scenes[self.current_scene].name().to_string();
+            ctx.current_scene = new_name.clone();
 
             // Emit automatic scene events and signals
             ctx.events.emit(SceneChanged {

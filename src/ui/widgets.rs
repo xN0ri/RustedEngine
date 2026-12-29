@@ -75,9 +75,9 @@ impl Slider {
         self
     }
 
-    /// Builder pattern: Sets explicit slider position `(x, y)` (alias for [`with_position`](Slider::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit slider center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -155,16 +155,31 @@ impl Slider {
     pub fn set_value(&mut self, val: f32) {
         self.value = val.clamp(self.min_val, self.max_val);
     }
-}
 
-impl Clickable for Slider {
-    fn click_rect(&self) -> Rect {
+    /// Returns the center position of the slider (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the slider (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Returns the bounding rectangle of the slider.
+    pub fn rect(&self) -> Rect {
         Rect {
             x: self.position.x,
             y: self.position.y,
             w: self.size.x,
             h: self.size.y,
         }
+    }
+}
+
+impl Clickable for Slider {
+    fn click_rect(&self) -> Rect {
+        self.rect()
     }
     fn is_active(&self) -> bool {
         self.active
@@ -174,20 +189,25 @@ impl Clickable for Slider {
 impl Object for Slider {
     fn update(&mut self, ctx: &mut Context) {
         if !self.active || !self.visible {
+            self.is_dragging = false;
             return;
         }
 
-        if is_mouse_button_pressed(MouseButton::Left) && self.is_hovered_ctx(ctx) {
+        if (ctx.input.is_mouse_button_pressed(MouseButton::Left)
+            || is_mouse_button_pressed(MouseButton::Left))
+            && self.is_hovered_ui(ctx)
+        {
             self.is_dragging = true;
         }
 
-        if !macroquad::input::is_mouse_button_down(MouseButton::Left) {
+        if !ctx.input.is_mouse_button_down(MouseButton::Left) {
             self.is_dragging = false;
         }
 
         if self.is_dragging {
             let mpos = ctx.input.mouse_position();
-            let ratio = ((mpos.x - self.position.x) / self.size.x).clamp(0.0, 1.0);
+            let origin_x = self.position.x + get_draw_offset().x;
+            let ratio = ((mpos.x - origin_x) / self.size.x).clamp(0.0, 1.0);
             let new_val = self.min_val + ratio * (self.max_val - self.min_val);
             if (new_val - self.value).abs() > 0.0001 {
                 self.value = new_val;
@@ -234,6 +254,21 @@ impl Object for Slider {
     }
     fn set_size(&mut self, size: macroquad::math::Vec2) {
         self.size = size;
+    }
+    fn is_active(&self) -> bool {
+        self.active
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn bounds(&self) -> Option<Rect> {
+        Some(self.rect())
+    }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
     }
 }
 
@@ -298,9 +333,9 @@ impl Checkbox {
         self
     }
 
-    /// Builder pattern: Sets explicit checkbox position `(x, y)` (alias for [`with_position`](Checkbox::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit checkbox center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -362,6 +397,26 @@ impl Checkbox {
         self.on_toggle = Some(Box::new(callback));
         self
     }
+
+    /// Returns the center position of the checkbox (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the checkbox (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Returns the bounding rectangle of the checkbox box.
+    pub fn rect(&self) -> Rect {
+        Rect {
+            x: self.position.x,
+            y: self.position.y,
+            w: self.size.x,
+            h: self.size.y,
+        }
+    }
 }
 
 impl Clickable for Checkbox {
@@ -384,7 +439,7 @@ impl Object for Checkbox {
             return;
         }
 
-        if self.is_clicked_ctx(ctx) {
+        if self.is_hovered_ui(ctx) && ctx.input.is_mouse_button_pressed(MouseButton::Left) {
             self.checked = !self.checked;
             if let Some(ref mut cb) = self.on_toggle {
                 (cb)(self.checked, ctx);
@@ -432,6 +487,21 @@ impl Object for Checkbox {
     fn set_size(&mut self, size: macroquad::math::Vec2) {
         self.size = size;
     }
+    fn is_active(&self) -> bool {
+        self.active
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn bounds(&self) -> Option<Rect> {
+        Some(self.click_rect())
+    }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
 }
 
 impl Default for Checkbox {
@@ -476,12 +546,6 @@ impl Tooltip {
     /// Builder pattern: Sets explicit tooltip position `(x, y)`.
     pub fn with_position(mut self, position: Vec2) -> Self {
         self.position = position;
-        self
-    }
-
-    /// Builder pattern: Sets explicit tooltip position `(x, y)` (alias for [`with_position`](Tooltip::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
         self
     }
 

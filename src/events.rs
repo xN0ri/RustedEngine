@@ -16,50 +16,78 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 
-/// Type-safe event channel store.
+/// Type-safe double-buffered event channel store.
+///
+/// Events emitted during a frame are immediately visible to `read()` / `poll()`
+/// during that same frame and remain available through the next frame after
+/// [`EventBus::advance_frame`] rotates the buffers. Unpolled events older than
+/// one frame are dropped automatically so they never leak memory.
 #[derive(Default)]
 pub struct EventBus {
-    channels: HashMap<TypeId, Vec<Box<dyn Any>>>,
+    current: HashMap<TypeId, Vec<Box<dyn Any>>>,
+    previous: HashMap<TypeId, Vec<Box<dyn Any>>>,
     signals: HashSet<String>,
+    previous_signals: HashSet<String>,
 }
 
 impl EventBus {
     /// Creates a new empty [`EventBus`].
     pub fn new() -> Self {
-        Self {
-            channels: HashMap::new(),
-            signals: HashSet::new(),
-        }
+        Self::default()
     }
 
     /// Emits a new event onto its corresponding type channel.
     pub fn emit<E: 'static + Send + Sync>(&mut self, event: E) {
         let type_id = TypeId::of::<E>();
-        self.channels
+        self.current
             .entry(type_id)
             .or_default()
             .push(Box::new(event));
     }
 
-    /// Returns `true` if there are pending events of type `E`.
+    /// Returns `true` if there are pending events of type `E` in the current or previous frame.
     pub fn has_events<E: 'static>(&self) -> bool {
         let type_id = TypeId::of::<E>();
-        self.channels
-            .get(&type_id)
-            .map(|v| !v.is_empty())
-            .unwrap_or(false)
+        self.previous.get(&type_id).is_some_and(|v| !v.is_empty())
+            || self.current.get(&type_id).is_some_and(|v| !v.is_empty())
     }
 
-    /// Drains and returns all pending events of type `E`.
+    /// Iterates over all events of type `E` from the previous and current frame **without** consuming them.
+    /// Ideal when multiple systems need to react to the same event.
+    pub fn read<E: 'static>(&self) -> impl Iterator<Item = &E> {
+        let type_id = TypeId::of::<E>();
+        let prev = self
+            .previous
+            .get(&type_id)
+            .into_iter()
+            .flat_map(|v| v.iter())
+            .filter_map(|b| b.downcast_ref::<E>());
+        let curr = self
+            .current
+            .get(&type_id)
+            .into_iter()
+            .flat_map(|v| v.iter())
+            .filter_map(|b| b.downcast_ref::<E>());
+        prev.chain(curr)
+    }
+
+    /// Drains and returns all pending events of type `E` (previous frame first, then current).
     pub fn poll<E: 'static>(&mut self) -> Vec<E> {
         let type_id = TypeId::of::<E>();
-        if let Some(vec) = self.channels.get_mut(&type_id) {
-            vec.drain(..)
-                .filter_map(|boxed| boxed.downcast::<E>().ok().map(|b| *b))
-                .collect()
-        } else {
-            Vec::new()
+        let mut out = Vec::new();
+        if let Some(vec) = self.previous.get_mut(&type_id) {
+            out.extend(
+                vec.drain(..)
+                    .filter_map(|boxed| boxed.downcast::<E>().ok().map(|b| *b)),
+            );
         }
+        if let Some(vec) = self.current.get_mut(&type_id) {
+            out.extend(
+                vec.drain(..)
+                    .filter_map(|boxed| boxed.downcast::<E>().ok().map(|b| *b)),
+            );
+        }
+        out
     }
 
     /// Drains pending events of type `E` and executes `handler` for each event.
@@ -76,18 +104,32 @@ impl EventBus {
 
     /// Returns `true` if `signal_name` was emitted, and consumes it from the pending signals set.
     pub fn poll_signal(&mut self, signal_name: &str) -> bool {
-        self.signals.remove(signal_name)
+        let prev = self.previous_signals.remove(signal_name);
+        let curr = self.signals.remove(signal_name);
+        prev || curr
     }
 
-    /// Returns `true` if `signal_name` is currently pending.
+    /// Returns `true` if `signal_name` is currently pending without consuming it.
     pub fn has_signal(&self, signal_name: &str) -> bool {
-        self.signals.contains(signal_name)
+        self.previous_signals.contains(signal_name) || self.signals.contains(signal_name)
+    }
+
+    /// Rotates event buffers at the end of a frame: drops unpolled events from the
+    /// previous frame and promotes the current frame's events to `previous`.
+    /// Called automatically by [`Engine`](crate::engine::Engine).
+    pub fn advance_frame(&mut self) {
+        self.previous.clear();
+        std::mem::swap(&mut self.previous, &mut self.current);
+        self.previous_signals.clear();
+        std::mem::swap(&mut self.previous_signals, &mut self.signals);
     }
 
     /// Clears all pending events across all event channels and signals.
     pub fn clear(&mut self) {
-        self.channels.clear();
+        self.current.clear();
+        self.previous.clear();
         self.signals.clear();
+        self.previous_signals.clear();
     }
 }
 

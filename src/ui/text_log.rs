@@ -124,9 +124,9 @@ impl TextLog {
         self
     }
 
-    /// Builder pattern: Sets explicit text log position `(x, y)` (alias for [`with_position`](TextLog::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit text log center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -274,12 +274,6 @@ impl TextLog {
         self
     }
 
-    /// Builder pattern: Sets the component to deactivated (`active = false`) (alias for [`deactivated`](TextLog::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets component visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -363,7 +357,28 @@ impl TextLog {
         (pos, font_size, line_spacing, scroll_offset, size)
     }
 
+    /// Returns the center position of the text log (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the text log (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
+    }
+
+    /// Returns the bounding rectangle of the text log.
+    pub fn rect(&self) -> Rect {
+        Rect {
+            x: self.position.x,
+            y: self.position.y,
+            w: self.size.x,
+            h: self.size.y,
+        }
+    }
+
     /// Returns the bounding rectangle of the log viewport in real screen pixels.
+    #[cfg(test)]
     pub(crate) fn real_screen_rect(&self) -> Rect {
         let (scale, ui_offset) = get_ui_scale();
         Rect {
@@ -391,10 +406,17 @@ impl Object for TextLog {
             self.recalculate_scroll();
         }
 
-        // Handle mouse wheel scrolling inside TextLog rect
-        let mouse_pos = macroquad::input::mouse_position();
-        if self.real_screen_rect().contains(vec2(mouse_pos.0, mouse_pos.1)) {
-            let (_wheel_x, wheel_y) = macroquad::input::mouse_wheel();
+        // Handle mouse wheel scrolling inside TextLog rect (UI virtual space)
+        let mouse_pos = ctx.input.mouse_position();
+        let offset = get_draw_offset();
+        let hit_rect = Rect::new(
+            self.position.x + offset.x,
+            self.position.y + offset.y,
+            self.size.x,
+            self.size.y,
+        );
+        if hit_rect.contains(mouse_pos) {
+            let wheel_y = ctx.input.mouse_scroll().y;
             if wheel_y != 0.0 {
                 self.target_scroll = (self.target_scroll - wheel_y * 35.0)
                     .clamp(0.0, self.target_scroll_bottom());

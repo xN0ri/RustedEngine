@@ -18,8 +18,8 @@ use crate::{
 use super::{
     button::Button,
     core::{
-        Margin, Padding, ScissorGuard, UIAnchor, draw_nine_slice, get_draw_offset, pop_draw_offset,
-        push_draw_offset, safe_screen_height, safe_screen_width,
+        Margin, Padding, ScissorGuard, UIAnchor, draw_nine_slice, get_draw_offset,
+        safe_screen_height, safe_screen_width,
     },
     image::Image,
     text::Text,
@@ -124,9 +124,9 @@ impl Panel {
         self
     }
 
-    /// Builder pattern: Sets explicit panel position `(x, y)` (alias for [`with_position`](Panel::with_position)).
-    pub fn with_pos(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    /// Builder pattern: Sets explicit panel center position `(x, y)`.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.set_center(center);
         self
     }
 
@@ -253,12 +253,6 @@ impl Panel {
         self
     }
 
-    /// Builder pattern: Sets panel to deactivated (`active = false`) (alias for [`deactivated`](Panel::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets panel visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -314,6 +308,16 @@ impl Panel {
     /// Adds a child entity object to the panel container.
     pub fn add_child(&mut self, child: Box<dyn Object>) {
         self.children.push(child);
+    }
+
+    /// Returns the center position of the panel (`position + size * 0.5`).
+    pub fn center(&self) -> Vec2 {
+        self.position + self.size * 0.5
+    }
+
+    /// Sets the center position of the panel (`position = center - size * 0.5`).
+    pub fn set_center(&mut self, center: Vec2) {
+        self.position = center - self.size * 0.5;
     }
 
     /// Returns the bounding rectangle of the panel.
@@ -474,10 +478,17 @@ impl Object for Panel {
             }
         }
 
-        // Mouse wheel scrolling when cursor is over panel
-        let (mx, my) = mouse_position();
-        if self.rect().contains(vec2(mx, my)) {
-            let (_wheel_x, wheel_y) = macroquad::input::mouse_wheel();
+        // Mouse wheel scrolling when cursor is over panel (UI virtual space)
+        let mpos = ctx.input.mouse_position();
+        let parent_offset = get_draw_offset();
+        let hit_rect = Rect::new(
+            self.position.x + parent_offset.x,
+            self.position.y + parent_offset.y,
+            self.size.x,
+            self.size.y,
+        );
+        if hit_rect.contains(mpos) {
+            let wheel_y = ctx.input.mouse_scroll().y;
             if wheel_y != 0.0 {
                 self.target_scroll_offset.y -= wheel_y * 35.0;
                 let max_scroll = self
@@ -499,8 +510,94 @@ impl Object for Panel {
             self.scroll_offset = self.target_scroll_offset;
         }
 
+        let _offset_guard = super::core::DrawOffsetGuard::new(self.position - self.scroll_offset);
         for child in self.children.iter_mut() {
             child.update(ctx);
+        }
+    }
+
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        let pos = self.position + get_draw_offset();
+        if let (Some(tex), Some(margins)) = (&self.background_texture, self.nine_slice_margins) {
+            draw_nine_slice(tex, pos, self.size, margins, self.texture_tint);
+        } else if let Some(ref tex) = self.background_texture {
+            draw_texture_ex(
+                tex,
+                pos.x,
+                pos.y,
+                self.texture_tint,
+                DrawTextureParams {
+                    dest_size: Some(self.size),
+                    ..Default::default()
+                },
+            );
+        } else {
+            draw_rectangle(
+                pos.x,
+                pos.y,
+                self.size.x,
+                self.size.y,
+                self.background_color,
+            );
+        }
+        if let Some(bc) = self.border_color {
+            let bw = self.border_width;
+            draw_rectangle(pos.x, pos.y, self.size.x, bw, bc);
+            draw_rectangle(pos.x, pos.y + self.size.y - bw, self.size.x, bw, bc);
+            draw_rectangle(pos.x, pos.y, bw, self.size.y, bc);
+            draw_rectangle(pos.x + self.size.x - bw, pos.y, bw, self.size.y, bc);
+        }
+
+        let my_rect = Rect {
+            x: pos.x,
+            y: pos.y,
+            w: self.size.x,
+            h: self.size.y,
+        };
+
+        let render_children = || {
+            let _offset_guard = super::core::DrawOffsetGuard::new(self.position - self.scroll_offset);
+            for child in self.children.iter() {
+                child.draw_non_text();
+            }
+        };
+
+        if self.clip_content {
+            let _guard = ScissorGuard::new(my_rect);
+            render_children();
+        } else {
+            render_children();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        let (scale, ui_offset) = super::core::get_ui_scale();
+        let pos = self.position + get_draw_offset();
+        let my_rect = Rect {
+            x: pos.x * scale + ui_offset.x,
+            y: pos.y * scale + ui_offset.y,
+            w: self.size.x * scale,
+            h: self.size.y * scale,
+        };
+
+        let render_children = || {
+            let _offset_guard = super::core::DrawOffsetGuard::new(self.position - self.scroll_offset);
+            for child in self.children.iter() {
+                child.draw_text_only();
+            }
+        };
+
+        if self.clip_content {
+            let _guard = ScissorGuard::new(my_rect);
+            render_children();
+        } else {
+            render_children();
         }
     }
 
@@ -547,11 +644,10 @@ impl Object for Panel {
         };
 
         let render_children = || {
-            push_draw_offset(self.position - self.scroll_offset);
+            let _offset_guard = super::core::DrawOffsetGuard::new(self.position - self.scroll_offset);
             for child in self.children.iter() {
                 child.draw();
             }
-            pop_draw_offset();
         };
 
         if self.clip_content {
@@ -675,12 +771,6 @@ impl UI {
         self
     }
 
-    /// Builder pattern: Sets UI container to deactivated (`active = false`) (alias for [`deactivated`](UI::deactivated)).
-    #[deprecated(since = "0.5.0", note = "Use `deactivated()` instead (typo fix)")]
-    pub fn desactivated(self) -> Self {
-        self.deactivated()
-    }
-
     /// Builder pattern: Sets UI container visibility.
     pub fn with_visible(mut self, visible: bool) -> Self {
         self.visible = visible;
@@ -758,6 +848,24 @@ impl Object for UI {
         }
     }
 
+    fn draw_non_text(&self) {
+        if !self.visible {
+            return;
+        }
+        for element in self.elements.iter() {
+            element.draw_non_text();
+        }
+    }
+
+    fn draw_text_only(&self) {
+        if !self.visible {
+            return;
+        }
+        for element in self.elements.iter() {
+            element.draw_text_only();
+        }
+    }
+
     fn draw(&self) {
         if !self.visible {
             return;
@@ -785,6 +893,14 @@ impl Object for UI {
 
     fn set_active(&mut self, active: bool) {
         self.active = active;
+    }
+
+    fn get_children(&self) -> Vec<&dyn Object> {
+        self.elements.iter().map(|c| c.as_ref()).collect()
+    }
+
+    fn get_children_mut<'a>(&'a mut self) -> Vec<&'a mut (dyn Object + 'static)> {
+        self.elements.iter_mut().map(|c| c.as_mut()).collect()
     }
 }
 

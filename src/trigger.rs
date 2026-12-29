@@ -128,7 +128,24 @@ impl TriggerSystem {
         }
     }
 
-    /// Returns the internal trigger list for direct update (used by `World::update`).
+    /// Drains all triggers out of this system (used when temporarily taking triggers during update).
+    pub(crate) fn drain_all(&mut self) -> Vec<Trigger> {
+        std::mem::take(&mut self.triggers)
+    }
+
+    /// Evaluates all registered triggers on `ctx`, preserving any new triggers
+    /// registered from inside a trigger action.
+    pub fn run_all(ctx: &mut Context) {
+        let mut active = ctx.triggers.drain_all();
+        Self::update_with_context(&mut active, ctx);
+        // Preserve any triggers registered during execution!
+        let newly_registered = ctx.triggers.drain_all();
+        active.extend(newly_registered);
+        ctx.triggers.triggers = active;
+    }
+
+    /// Returns the internal trigger list for direct update (used in unit tests).
+    #[cfg(test)]
     pub(crate) fn triggers_mut(&mut self) -> &mut Vec<Trigger> {
         &mut self.triggers
     }

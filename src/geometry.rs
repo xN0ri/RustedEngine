@@ -25,6 +25,22 @@ impl Circle {
         Self { center, radius }
     }
 
+    /// Returns the center position of the circle.
+    pub const fn center(&self) -> Vec2 {
+        self.center
+    }
+
+    /// Sets the center position of the circle.
+    pub fn set_center(&mut self, center: Vec2) {
+        self.center = center;
+    }
+
+    /// Builder pattern: Sets the center position of the circle.
+    pub fn with_center(mut self, center: Vec2) -> Self {
+        self.center = center;
+        self
+    }
+
     /// Returns `true` if the point `p` is inside or on the boundary of the circle.
     pub fn contains(&self, p: Vec2) -> bool {
         self.center.distance_squared(p) <= self.radius * self.radius
@@ -80,6 +96,16 @@ impl Segment {
     /// Creates a new [`Segment`] from endpoint `a` to endpoint `b`.
     pub const fn new(a: Vec2, b: Vec2) -> Self {
         Self { a, b }
+    }
+
+    /// Returns the center position (midpoint) of the segment.
+    pub fn center(&self) -> Vec2 {
+        (self.a + self.b) * 0.5
+    }
+
+    /// Returns the midpoint of the segment (alias for [`center`](Segment::center)).
+    pub fn midpoint(&self) -> Vec2 {
+        self.center()
     }
 
     /// Returns the Euclidean length of the segment.
@@ -197,6 +223,11 @@ impl Capsule {
     /// Returns the core centerline segment of the capsule.
     pub const fn segment(&self) -> Segment {
         Segment::new(self.a, self.b)
+    }
+
+    /// Returns the center position (midpoint of the centerline) of the capsule.
+    pub fn center(&self) -> Vec2 {
+        (self.a + self.b) * 0.5
     }
 
     /// Returns `true` if point `p` is inside or on the boundary of the capsule.

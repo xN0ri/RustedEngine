@@ -73,6 +73,11 @@ pub trait Object: 'static {
         None
     }
 
+    /// Returns the center position of this entity based on its bounding box, or `None` if it has no bounds.
+    fn center_pos(&self) -> Option<Vec2> {
+        self.bounds().map(|b| b.center())
+    }
+
     /// Returns the total content height of this entity, or `None` if unspecified.
     ///
     /// Used by [`Panel::fit_content_height`](crate::ui::Panel::fit_content_height) to calculate scroll boundaries.
@@ -599,14 +604,14 @@ impl World {
         None
     }
 
-    /// Counts world-space objects matching `tag`.
+    /// Counts world-space objects matching `tag` (recursively).
     pub fn count_by_tag(&self, tag: &str) -> usize {
-        self.objects.iter().filter(|o| o.has_tag(tag)).count()
+        self.find_by_tag(tag).len()
     }
 
-    /// Counts UI-space objects matching `tag`.
+    /// Counts UI-space objects matching `tag` (recursively).
     pub fn count_ui_by_tag(&self, tag: &str) -> usize {
-        self.ui_objects.iter().filter(|o| o.has_tag(tag)).count()
+        self.find_ui_by_tag(tag).len()
     }
 
     /// Counts logic-layer objects matching `tag`.
@@ -718,17 +723,11 @@ impl World {
     }
 
     /// Updates all world, UI objects, logic objects, and scripted sequences.
-    /// Also automatically drains deferred spawn queues from `ctx`, reaps destroyed entities,
-    /// and drives [`TriggerSystem`](crate::trigger::TriggerSystem) each frame.
+    /// Also automatically drains deferred spawn queues and UI text commands from `ctx`,
+    /// reaps destroyed entities, and drives [`TriggerSystem`](crate::trigger::TriggerSystem) each frame.
     pub fn update(&mut self, ctx: &mut Context) {
-        // Auto-drive trigger system — runs before entity updates so actions
-        // take effect in the same frame the condition becomes true.
-        let mut triggers = std::mem::take(&mut ctx.triggers);
-        crate::trigger::TriggerSystem::update_with_context(triggers.triggers_mut(), ctx);
-        ctx.triggers = triggers;
-
-        let old_ptr = ctx.world_ptr;
-        ctx.world_ptr = Some(self as *mut World);
+        // Auto-drive trigger system — preserves any triggers registered inside trigger actions.
+        crate::trigger::TriggerSystem::run_all(ctx);
 
         for obj in self.objects.iter_mut() {
             obj.update(ctx);
@@ -762,12 +761,16 @@ impl World {
             self.logic.push(obj);
         }
 
+        // Apply deferred UI text updates queued via ctx.set_ui_text(...)
+        let pending_text = std::mem::take(&mut ctx.pending_ui_text);
+        for (tag, text) in pending_text {
+            self.set_ui_text(&tag, text);
+        }
+
         // Automatically reap destroyed objects across all layers
         self.objects.retain(|o| !o.is_destroyed());
         self.ui_objects.retain(|o| !o.is_destroyed());
         self.logic.retain(|o| !o.is_destroyed());
-
-        ctx.world_ptr = old_ptr;
     }
 
     /// Renders world-space objects inside camera view bounds.

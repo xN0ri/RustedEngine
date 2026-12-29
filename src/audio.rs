@@ -66,6 +66,9 @@ impl Audio {
     }
 
     /// Plays a sound effect with subtle random volume variation.
+    ///
+    /// Note: `_pitch_variance` is currently ignored because Macroquad's `PlaySoundParams`
+    /// does not expose playback pitch/rate control.
     pub fn play_varied(&self, assets: &Assets, name: &str, _pitch_variance: f32, volume_variance: f32) {
         if let Some(sound) = assets.get_sound(name) {
             let var = if volume_variance > 0.0 {
@@ -134,7 +137,10 @@ impl Audio {
         }
     }
 
-    /// Switches audio playback from `from` track to `to` track.
+    /// Immediately switches audio playback from `from` track to `to` track.
+    ///
+    /// Note: Macroquad does not expose per-instance volume ramping for an already-playing
+    /// sound handle, so this currently performs an immediate cut rather than a gradual fade.
     pub fn crossfade(&self, assets: &Assets, from: &str, to: &str, _duration: f32) {
         self.stop(assets, from);
         self.play_ex(

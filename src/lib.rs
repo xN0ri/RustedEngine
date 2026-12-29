@@ -33,6 +33,7 @@ pub mod math;
 pub mod object;
 pub mod panel_manager;
 pub mod particles;
+pub mod pool;
 pub mod postprocess;
 pub mod prelude;
 pub mod resources;
@@ -56,6 +57,7 @@ pub use events::EventBus;
 pub use geometry::{Capsule, Circle, Segment};
 pub use math::{Vec2Ext, smooth_damp, smooth_damp_vec2};
 pub use panel_manager::{DesktopWindow, PanelId, PanelManager, WindowPanel};
+pub use pool::{Handle, Pool};
 pub use resources::Resources;
 pub use rng::{
     Noise, Rng, ShuffleBag, WeightedList, random_angle, random_bool, random_choose,
@@ -65,7 +67,7 @@ pub use rng::{
     random_range_usize, random_sample, random_shuffle, random_sign, random_spread,
 };
 pub use save_system::{SaveError, SaveSlotMeta, SaveSystem};
-pub use scene::{SceneChanged, SceneManager};
+pub use scene::{GameScene, SceneChanged, SceneManager};
 pub use sequence::{SequenceBuilder, Step};
 pub use tilemap::{TileCollision, Tilemap};
 pub use trigger::{Trigger, TriggerSystem};
@@ -599,6 +601,107 @@ mod tests {
     }
 
     #[test]
+    fn test_center_and_spatial_on_all_entities() {
+        use macroquad::math::Rect;
+        use crate::geometry::{Circle, Segment, Capsule};
+        use crate::ui::{Button, Panel, ProgressBar, TextField, Slider, Checkbox, TextLog, Text, RichText, VBox, HBox, Grid, Div, Container, Column, Row};
+
+        // 1. Rectangle
+        let mut rect = Rectangle::new(vec2(10.0, 20.0), vec2(40.0, 60.0), 0.0, WHITE);
+        assert_eq!(rect.center(), vec2(30.0, 50.0));
+        rect.set_center(vec2(100.0, 100.0));
+        assert_eq!(rect.position, vec2(80.0, 70.0));
+        assert_eq!(rect.center(), vec2(100.0, 100.0));
+        let rect_builder = Rectangle::simple(vec2(20.0, 20.0), WHITE).with_center(vec2(50.0, 50.0));
+        assert_eq!(rect_builder.position, vec2(40.0, 40.0));
+        assert_eq!(rect_builder.center(), vec2(50.0, 50.0));
+        assert_eq!(rect_builder.rect(), Rect::new(40.0, 40.0, 20.0, 20.0));
+        let circle = rect_builder.circle();
+        assert_eq!(circle.center, vec2(50.0, 50.0));
+        assert_eq!(circle.radius, 10.0);
+
+        // 2. AnimatedSprite
+        let mut anim = AnimatedSprite::empty().with_size(vec2(100.0, 100.0)).with_center(vec2(200.0, 200.0));
+        assert_eq!(anim.position, vec2(150.0, 150.0));
+        assert_eq!(anim.center(), vec2(200.0, 200.0));
+        anim.set_center(vec2(0.0, 0.0));
+        assert_eq!(anim.position, vec2(-50.0, -50.0));
+
+        // 3. Geometry primitives
+        let mut c = Circle::new(vec2(10.0, 10.0), 5.0);
+        assert_eq!(c.center(), vec2(10.0, 10.0));
+        c.set_center(vec2(20.0, 20.0));
+        assert_eq!(c.center(), vec2(20.0, 20.0));
+        let c2 = Circle::new(vec2(0.0, 0.0), 10.0).with_center(vec2(30.0, 40.0));
+        assert_eq!(c2.center(), vec2(30.0, 40.0));
+
+        let seg = Segment::new(vec2(0.0, 0.0), vec2(10.0, 20.0));
+        assert_eq!(seg.center(), vec2(5.0, 10.0));
+        assert_eq!(seg.midpoint(), vec2(5.0, 10.0));
+
+        let cap = Capsule::new(vec2(0.0, 0.0), vec2(10.0, 20.0), 2.0);
+        assert_eq!(cap.center(), vec2(5.0, 10.0));
+
+        // 4. UI Widgets
+        let btn = Button::new("Click").with_size(vec2(100.0, 40.0)).with_center(vec2(150.0, 150.0));
+        assert_eq!(btn.center(), vec2(150.0, 150.0));
+        assert_eq!(btn.position, vec2(100.0, 130.0));
+
+        let pnl = Panel::new(vec2(0.0, 0.0), vec2(200.0, 100.0)).with_center(vec2(200.0, 200.0));
+        assert_eq!(pnl.center(), vec2(200.0, 200.0));
+        assert_eq!(pnl.position, vec2(100.0, 150.0));
+
+        let pbar = ProgressBar::new(vec2(0.0, 0.0), vec2(100.0, 20.0), 0.5).with_center(vec2(100.0, 100.0));
+        assert_eq!(pbar.center(), vec2(100.0, 100.0));
+        assert_eq!(pbar.position, vec2(50.0, 90.0));
+
+        let tf = TextField::new(vec2(0.0, 0.0), vec2(120.0, 30.0), "type").with_center(vec2(100.0, 100.0));
+        assert_eq!(tf.center(), vec2(100.0, 100.0));
+        assert_eq!(tf.position, vec2(40.0, 85.0));
+
+        let sld = Slider::new(vec2(0.0, 0.0), vec2(100.0, 20.0), 0.0, 1.0, 0.5).with_center(vec2(200.0, 200.0));
+        assert_eq!(sld.center(), vec2(200.0, 200.0));
+
+        let chk = Checkbox::new(vec2(0.0, 0.0), vec2(20.0, 20.0), "opt", false).with_center(vec2(50.0, 50.0));
+        assert_eq!(chk.center(), vec2(50.0, 50.0));
+
+        let tlog = TextLog::new(vec2(0.0, 0.0), vec2(200.0, 100.0), 16.0, WHITE).with_center(vec2(300.0, 300.0));
+        assert_eq!(tlog.center(), vec2(300.0, 300.0));
+
+        let txt = Text::new("Hello", vec2(0.0, 0.0), 20.0, WHITE).with_size(vec2(100.0, 20.0)).with_center(vec2(200.0, 200.0));
+        assert_eq!(txt.center(), vec2(200.0, 200.0));
+
+        let rtxt = RichText::new("Hi", vec2(0.0, 0.0), 20.0).with_center(vec2(100.0, 100.0));
+        assert_eq!(rtxt.center(), vec2(100.0, 100.0));
+
+        // 5. Layout Containers
+        let vbox = VBox::new(vec2(0.0, 0.0), 10.0).with_size(vec2(100.0, 200.0)).with_center(vec2(100.0, 100.0));
+        assert_eq!(vbox.center(), vec2(100.0, 100.0));
+
+        let hbox = HBox::new(vec2(0.0, 0.0), 10.0).with_size(vec2(200.0, 100.0)).with_center(vec2(100.0, 100.0));
+        assert_eq!(hbox.center(), vec2(100.0, 100.0));
+
+        let grid = Grid::new(vec2(0.0, 0.0), 2, vec2(50.0, 50.0), vec2(10.0, 10.0)).with_center(vec2(100.0, 100.0));
+        assert_eq!(grid.center(), vec2(100.0, 100.0));
+
+        let cont = Container::new().with_size(vec2(200.0, 100.0)).with_center(vec2(150.0, 150.0));
+        assert_eq!(cont.center(), vec2(150.0, 150.0));
+
+        let col = Column::new().with_size(vec2(100.0, 200.0)).with_center(vec2(100.0, 100.0));
+        assert_eq!(col.center(), vec2(100.0, 100.0));
+
+        let row = Row::new().with_size(vec2(200.0, 100.0)).with_center(vec2(100.0, 100.0));
+        assert_eq!(row.center(), vec2(100.0, 100.0));
+
+        let div = Div::new().with_size(vec2(100.0, 100.0)).with_center(vec2(50.0, 50.0));
+        assert_eq!(div.center(), vec2(50.0, 50.0));
+
+        // 6. Object trait center_pos
+        let obj_dyn: Box<dyn Object> = Box::new(rect_builder);
+        assert_eq!(obj_dyn.center_pos(), Some(vec2(50.0, 50.0)));
+    }
+
+    #[test]
     fn test_camera_visible_rect_and_culling() {
         let mut cam = Camera::new();
         cam.update(0.016);
@@ -963,7 +1066,7 @@ mod tests {
         let mut ctx = Context::new();
 
         let scene_a = Scene::new_empty("SceneA")
-            .on_exit_hook(|ctx| {
+            .on_exit(|ctx| {
                 ctx.state.set_bool("scene_a_exited", true);
             });
 
@@ -1072,7 +1175,7 @@ mod tests {
                     }),
                 ],
             },
-        ).on_exit_hook(|ctx| {
+        ).on_exit(|ctx| {
             ctx.state.set_bool("scene1_exit_hook_fired", true);
         });
 
@@ -1187,9 +1290,9 @@ mod tests {
         assert_eq!(ctx.state.get_text_opt("non_existent"), None);
         assert_eq!(ctx.state.get_text_or("non_existent", "DefaultName"), "DefaultName");
 
-        // Time snake_case methods
-        assert_eq!(ctx.time.delta_time(), ctx.time.deltatime());
-        assert_eq!(ctx.time.raw_delta_time(), ctx.time.raw_deltatime());
+        // Time scaled & raw delta
+        assert_eq!(ctx.time.deltatime(), 0.016);
+        assert_eq!(ctx.time.raw_deltatime(), 0.016);
 
         // Context emit event shorthand
         #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1197,5 +1300,256 @@ mod tests {
         ctx.emit(LevelLoaded(1));
         let polled = ctx.events.poll::<LevelLoaded>();
         assert_eq!(polled, vec![LevelLoaded(1)]);
+    }
+
+    #[test]
+    fn test_engine_global_logic_and_builder() {
+        let scene1 = Scene::new_empty("Menu");
+        let scene2 = Scene::new_empty("Game");
+
+        let mut engine = Engine::empty()
+            .with_scene(scene1)
+            .with_scene(scene2)
+            .on_update(|ctx| {
+                let count = ctx.state.get_int("global_ticks");
+                ctx.state.set_int("global_ticks", count + 1);
+            });
+
+        assert_eq!(engine.scene_manager.scenes().len(), 2);
+        assert_eq!(engine.global_logic.len(), 1);
+
+        // Simulate frame execution of global logic
+        for logic in &mut engine.global_logic {
+            logic(&mut engine.ctx);
+        }
+        assert_eq!(engine.ctx.state.get_int("global_ticks"), 1);
+
+        for logic in &mut engine.global_logic {
+            logic(&mut engine.ctx);
+        }
+        assert_eq!(engine.ctx.state.get_int("global_ticks"), 2);
+    }
+
+    #[test]
+    fn test_enum_based_scenes() {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum GameScene {
+            Menu,
+            Gameplay,
+            GameOver,
+        }
+
+        impl From<GameScene> for String {
+            fn from(scene: GameScene) -> Self {
+                match scene {
+                    GameScene::Menu => "Menu".into(),
+                    GameScene::Gameplay => "Gameplay".into(),
+                    GameScene::GameOver => "GameOver".into(),
+                }
+            }
+        }
+
+        impl std::str::FromStr for GameScene {
+            type Err = ();
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                match s {
+                    "Menu" => Ok(GameScene::Menu),
+                    "Gameplay" => Ok(GameScene::Gameplay),
+                    "GameOver" => Ok(GameScene::GameOver),
+                    _ => Err(()),
+                }
+            }
+        }
+
+        let mut engine = Engine::empty()
+            .with_scene(Scene::new_empty(GameScene::Menu))
+            .with_scene(Scene::new_empty(GameScene::Gameplay))
+            .with_scene(Scene::new_empty(GameScene::GameOver));
+
+        assert_eq!(engine.scene_manager.scenes().len(), 3);
+        assert_eq!(engine.scene_manager.scenes()[0].name(), "Menu");
+        assert_eq!(engine.scene_manager.scenes()[1].name(), "Gameplay");
+        assert_eq!(engine.scene_manager.scenes()[2].name(), "GameOver");
+
+        // Initial scene name in ctx
+        assert_eq!(engine.ctx.current_scene(), "Menu");
+        assert!(engine.ctx.is_scene("Menu"));
+        assert_eq!(engine.ctx.current_scene_as::<GameScene>(), Some(GameScene::Menu));
+
+        // Switching scene using enum
+        engine.ctx.switch_scene(GameScene::Gameplay);
+        assert_eq!(engine.ctx.pending_scene, Some("Gameplay".to_string()));
+
+        // Process switch
+        if let Some(next) = engine.ctx.pending_scene.take() {
+            engine.scene_manager.switch_to(&next);
+        }
+        engine.scene_manager.update_pending(&mut engine.ctx);
+
+        assert_eq!(engine.ctx.current_scene(), "Gameplay");
+        assert!(engine.ctx.is_scene("Gameplay"));
+        assert_eq!(engine.ctx.current_scene_as::<GameScene>(), Some(GameScene::Gameplay));
+    }
+
+    #[test]
+    fn test_game_scene_ioc_initial_on_enter_and_fixed_timestep() {
+        struct Unit {
+            hp: i32,
+        }
+
+        struct ArenaApp {
+            units: Pool<Unit>,
+            entered: bool,
+            fixed_ticks: u32,
+            update_ticks: u32,
+        }
+
+        impl GameScene for ArenaApp {
+            fn on_enter(&mut self, ctx: &mut Context) {
+                self.entered = true;
+                let a = self.units.insert(Unit { hp: 100 });
+                let b = self.units.insert(Unit { hp: 80 });
+                if let Some((ua, ub)) = self.units.get_pair_mut(a, b) {
+                    ua.hp -= 10;
+                    ub.hp -= 20;
+                }
+                ctx.set_flag("app_entered", true);
+            }
+
+            fn fixed_update(&mut self, ctx: &mut Context, _dt: f32) {
+                self.fixed_ticks += 1;
+                ctx.increment("fixed_ticks", 1);
+            }
+
+            fn update(&mut self, ctx: &mut Context) {
+                self.update_ticks += 1;
+                ctx.increment("update_ticks", 1);
+            }
+        }
+
+        let mut engine = Engine::new_app(
+            "Arena",
+            ArenaApp {
+                units: Pool::new(),
+                entered: false,
+                fixed_ticks: 0,
+                update_ticks: 0,
+            },
+        )
+        .with_fixed_timestep(60.0); // 1/60s = 0.0166s; test dt = 0.016s
+
+        // First frame fires initial on_enter + update
+        engine.update_frame();
+        assert!(engine.ctx.flag("app_entered"));
+        assert_eq!(engine.ctx.get_int("update_ticks"), 1);
+        assert_eq!(engine.ctx.get_int("fixed_ticks"), 0);
+
+        // Second frame accumulates 0.032s >= 0.0166s -> fires 1 fixed tick
+        engine.update_frame();
+        assert_eq!(engine.ctx.get_int("update_ticks"), 2);
+        assert_eq!(engine.ctx.get_int("fixed_ticks"), 1);
+    }
+
+    #[test]
+    fn test_trigger_registered_inside_action_is_preserved() {
+        let mut world = World::new();
+        let mut ctx = Context::new();
+
+        ctx.triggers.register(Trigger::new(
+            |ctx| !ctx.flag("phase1_done"),
+            |ctx| {
+                ctx.set_flag("phase1_done", true);
+                ctx.triggers.register(Trigger::new(
+                    |ctx| ctx.flag("phase1_done"),
+                    |ctx| {
+                        ctx.set_flag("phase2_done", true);
+                    },
+                ));
+            },
+        ));
+
+        world.update(&mut ctx);
+        assert!(ctx.flag("phase1_done"));
+        assert!(!ctx.flag("phase2_done"));
+
+        world.update(&mut ctx);
+        assert!(ctx.flag("phase2_done"));
+    }
+
+    #[test]
+    fn test_event_bus_read_and_double_buffer_auto_expire() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct Ping(u32);
+
+        let mut bus = EventBus::new();
+        bus.emit(Ping(1));
+
+        // Multiple readers see the same event without draining
+        assert_eq!(bus.read::<Ping>().count(), 1);
+        assert_eq!(bus.read::<Ping>().count(), 1);
+
+        // Survives one buffer rotation (available next frame)
+        bus.advance_frame();
+        assert!(bus.has_events::<Ping>());
+        assert_eq!(bus.read::<Ping>().next(), Some(&Ping(1)));
+
+        // Dropped automatically after the second rotation (no leak!)
+        bus.advance_frame();
+        assert!(!bus.has_events::<Ping>());
+        assert_eq!(bus.read::<Ping>().count(), 0);
+    }
+
+    #[test]
+    fn test_behavior_delegates_bounds_and_skips_inactive_update() {
+        let sprite = Sprite::solid(vec2(10.0, 20.0), vec2(30.0, 40.0), RED);
+        let obj = Behavior::new(sprite, 0_i32)
+            .with_tag("enemy")
+            .deactivated()
+            .update(|b, _ctx| {
+                b.data += 1;
+            });
+
+        assert_eq!(obj.bounds(), Some(macroquad::math::Rect::new(10.0, 20.0, 30.0, 40.0)));
+        assert_eq!(obj.center_pos(), Some(vec2(25.0, 40.0)));
+
+        let mut world = World::new();
+        let mut ctx = Context::new();
+        world.add(obj);
+        world.update(&mut ctx);
+
+        let found = world.find_typed::<Behavior<Sprite, i32>>().unwrap();
+        assert_eq!(found.data, 0); // Inactive behavior did not run update!
+        assert_eq!(world.count_by_tag("enemy"), 1);
+        assert!(world.find_nearest(vec2(25.0, 40.0), "enemy").is_some());
+    }
+
+    #[test]
+    fn test_deferred_set_ui_text_and_nested_count() {
+        let mut world = World::new();
+        let mut ctx = Context::new();
+
+        let ui = VBox::new(vec2(0.0, 0.0), 4.0)
+            .with_align(LayoutAlign::Center)
+            .with_child(Text::new("old", vec2(0.0, 0.0), 16.0, WHITE).with_tag("lbl"))
+            .with_child(Rectangle::simple(vec2(200.0, 40.0), RED));
+
+        world.add_ui(ui);
+        assert_eq!(world.count_ui_by_tag("lbl"), 1);
+
+        ctx.set_ui_text("lbl", "updated");
+        world.update(&mut ctx);
+        assert_eq!(world.get_ui_text("lbl"), Some("updated".to_string()));
+    }
+
+    #[test]
+    fn test_vbox_center_align_uses_computed_max_width() {
+        let vbox = VBox::new(vec2(10.0, 0.0), 0.0)
+            .with_align(LayoutAlign::Center)
+            .with_child(Button::new("Small").with_size(vec2(40.0, 20.0)))
+            .with_child(Button::new("Wide").with_size(vec2(100.0, 20.0)));
+
+        // Small (40px) centered inside max_w (100px) starting at x=10 => x = 10 + 30 = 40
+        assert_eq!(vbox.children[0].bounds().unwrap().x, 40.0);
+        assert_eq!(vbox.children[1].bounds().unwrap().x, 10.0);
     }
 }
