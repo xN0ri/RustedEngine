@@ -466,6 +466,9 @@ pub struct Engine {
     /// Optional fixed simulation timestep in seconds (e.g. `Some(1.0 / 60.0)`).
     pub fixed_dt: Option<f32>,
     fixed_accumulator: f32,
+    /// Optional software frame-rate cap in FPS (hybrid sleep + spin pacer).
+    /// Useful with `platform.swap_interval = Some(0)` to bypass driver VSync stalls in fullscreen.
+    pub target_fps: Option<f32>,
 }
 
 impl Engine {
@@ -492,6 +495,7 @@ impl Engine {
             global_logic: Vec::new(),
             fixed_dt: None,
             fixed_accumulator: 0.0,
+            target_fps: None,
         }
     }
 
@@ -518,6 +522,18 @@ impl Engine {
             self.fixed_dt = Some(1.0 / hz);
         } else {
             self.fixed_dt = None;
+        }
+        self
+    }
+
+    /// Builder pattern: Configures a software frame-rate cap in FPS (e.g. `180.0`).
+    /// Pairs cleanly with `platform.swap_interval = Some(0)` to avoid OpenGL VSync stalls
+    /// on Windows borderless fullscreen without spinning CPU at 100%.
+    pub fn with_target_fps(mut self, fps: f32) -> Self {
+        if fps > 0.0 {
+            self.target_fps = Some(fps);
+        } else {
+            self.target_fps = None;
         }
         self
     }
@@ -719,6 +735,9 @@ impl Engine {
     /// 6. Render custom cursor & optional debug overlay.
     /// 7. Rotate double-buffered events (`EventBus::advance_frame`) and await next frame.
     pub async fn run(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut frame_start = std::time::Instant::now();
+
         loop {
             // Reset UI scale to default (1.0, Vec2::ZERO) at start of frame
             crate::ui::set_ui_scale(1.0, Vec2::ZERO);
@@ -870,8 +889,23 @@ impl Engine {
                 }
             }
 
-            // 8. Rotate double-buffered event queues and wait for next frame
+            // 8. Rotate double-buffered event queues, apply optional frame cap, and wait for next frame
             self.ctx.events.advance_frame();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(fps) = self.target_fps {
+                let target = std::time::Duration::from_secs_f64(1.0 / fps as f64);
+                let elapsed = frame_start.elapsed();
+                if elapsed < target {
+                    let remaining = target - elapsed;
+                    if remaining > std::time::Duration::from_millis(2) {
+                        std::thread::sleep(remaining - std::time::Duration::from_millis(2));
+                    }
+                    while frame_start.elapsed() < target {
+                        std::hint::spin_loop();
+                    }
+                }
+                frame_start = std::time::Instant::now();
+            }
             next_frame().await;
         }
     }

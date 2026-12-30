@@ -6,7 +6,8 @@ export const postprocessDoc = {
   id: "postprocess",
   title: "20. 🎨 Shadery GLSL & Post-Processing (PostProcess)",
   badge: "Advanced Graphics",
-  description: "Fullscreen shader pipeline, bufory SceneRenderTarget, efekty CRT, Bloom, Vignette, Chromatic Aberration i własne uniformy f32.",
+  description:
+    "Fullscreen shader pipeline, bufory SceneRenderTarget, efekty CRT, Bloom, Vignette, Chromatic Aberration i własne uniformy f32.",
   sections: [
     {
       id: "postprocess-overview",
@@ -41,10 +42,11 @@ async fn main() {
 
     engine.run().await;
 }`,
-          collapsible: false
+          collapsible: false,
         },
         {
-          title: "Przykładowy Fragment Shader GLSL (Efekt CRT Scanlines & Vignette)",
+          title:
+            "Przykładowy Fragment Shader GLSL (Efekt CRT Scanlines & Vignette)",
           code: `// assets/shaders/crt.frag (GLSL 330 core)
 #version 330 core
 in vec2 uv;
@@ -68,9 +70,9 @@ void main() {
     FragColor = col;
 }`,
           collapsible: true,
-          defaultCollapsed: true
-        }
-      ]
+          defaultCollapsed: true,
+        },
+      ],
     },
     {
       id: "postprocess-api",
@@ -78,24 +80,60 @@ void main() {
       apiTable: {
         headers: ["Struktura / Metoda", "Parametry", "Zwraca", "Opis"],
         rows: [
-          ["PostProcess::new(material)", "Material", "PostProcess", "Tworzy pipeline z podanego materiału GLSL."],
-          ["PostProcess::passthrough()", "brak", "Result<PostProcess, Error>", "Tworzy domyślny, passthrough pipeline."],
-          ["pp.set_uniform(name, val)", "&str, f32", "()", "Ustawia uniform typu float dla shadera GLSL."],
-          ["SceneRenderTarget::new(w, h)", "u32, u32", "SceneRenderTarget", "Tworzy off-screen bufor GPU z filtrowaniem Nearest."],
-          ["SceneRenderTarget::fullscreen()", "brak", "SceneRenderTarget", "Tworzy bufor dopasowany do wymiarów okna."],
-          ["rt.draw_with_postprocess(&mut pp)", "&mut PostProcess", "()", "Rysuje bufor na ekran aplikując shader GLSL."],
-          ["rt.draw_raw()", "brak", "()", "Rysuje bufor na ekran w postaci surowej."],
-        ]
-      }
-    }
-  ]
+          [
+            "PostProcess::new(material)",
+            "Material",
+            "PostProcess",
+            "Tworzy pipeline z podanego materiału GLSL.",
+          ],
+          [
+            "PostProcess::passthrough()",
+            "brak",
+            "Result<PostProcess, Error>",
+            "Tworzy domyślny, passthrough pipeline.",
+          ],
+          [
+            "pp.set_uniform(name, val)",
+            "&str, f32",
+            "()",
+            "Ustawia uniform typu float dla shadera GLSL.",
+          ],
+          [
+            "SceneRenderTarget::new(w, h)",
+            "u32, u32",
+            "SceneRenderTarget",
+            "Tworzy off-screen bufor GPU z filtrowaniem Nearest.",
+          ],
+          [
+            "SceneRenderTarget::fullscreen()",
+            "brak",
+            "SceneRenderTarget",
+            "Tworzy bufor dopasowany do wymiarów okna.",
+          ],
+          [
+            "rt.draw_with_postprocess(&mut pp)",
+            "&mut PostProcess",
+            "()",
+            "Rysuje bufor na ekran aplikując shader GLSL.",
+          ],
+          [
+            "rt.draw_raw()",
+            "brak",
+            "()",
+            "Rysuje bufor na ekran w postaci surowej.",
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 export const animatedSpriteDoc = {
   id: "animated-sprite",
   title: "21. 🎞️ Animacje Sprite Sheet & AnimatedSprite",
   badge: "2D Graphics",
-  description: "Odtwarzacz sekwencji klatek AnimatedSprite, metody budownicze (with_position, with_fps), pętle zapętlania (looping), pauzowanie i auto-cleanup.",
+  description:
+    "Odtwarzacz sekwencji klatek AnimatedSprite, metody budownicze (with_position, with_fps), pętle zapętlania (looping), pauzowanie i auto-cleanup.",
   sections: [
     {
       id: "animated-sprite-overview",
@@ -144,7 +182,7 @@ if ctx.input.wasd().length() > 0.0 {
 } else {
     hero.pause();
 }`,
-          collapsible: false
+          collapsible: false,
         },
         {
           title: "Jednorazowa Animacja Wybuchu (Explosion Effect)",
@@ -160,9 +198,9 @@ if explosion.is_finished() {
     explosion.destroy(); // Auto-cleanup po zakończeniu animacji!
 }`,
           collapsible: true,
-          defaultCollapsed: true
-        }
-      ]
+          defaultCollapsed: true,
+        },
+      ],
     },
     {
       id: "animated-sprite-api",
@@ -170,33 +208,109 @@ if explosion.is_finished() {
       apiTable: {
         headers: ["Metoda", "Parametry", "Zwraca", "Opis"],
         rows: [
-          ["AnimatedSprite::new(pos, size, frames, fps)", "Vec2, Vec2, Vec<Texture2D>, f32", "AnimatedSprite", "Tworzy obiekt animowanego duszka."],
-          ["AnimatedSprite::from_frames(frames)", "Vec<Texture2D>", "AnimatedSprite", "Tworzy duszka z listą klatek (pozycja 0,0, 12 FPS)."],
-          ["AnimatedSprite::empty()", "brak", "AnimatedSprite", "Tworzy pustego duszka z domyślnymi parametrami."],
-          [".with_position(pos) / .with_pos(pos)", "Vec2", "Self", "Ustawia pozycję początkową."],
+          [
+            "AnimatedSprite::new(pos, size, frames, fps)",
+            "Vec2, Vec2, Vec<Texture2D>, f32",
+            "AnimatedSprite",
+            "Tworzy obiekt animowanego duszka.",
+          ],
+          [
+            "AnimatedSprite::from_frames(frames)",
+            "Vec<Texture2D>",
+            "AnimatedSprite",
+            "Tworzy duszka z listą klatek (pozycja 0,0, 12 FPS).",
+          ],
+          [
+            "AnimatedSprite::empty()",
+            "brak",
+            "AnimatedSprite",
+            "Tworzy pustego duszka z domyślnymi parametrami.",
+          ],
+          [
+            ".with_position(pos) / .with_pos(pos)",
+            "Vec2",
+            "Self",
+            "Ustawia pozycję początkową.",
+          ],
           [".with_size(size)", "Vec2", "Self", "Ustawia rozmiar renderowania."],
-          [".with_fps(fps)", "f32", "Self", "Ustawia prędkość animacji w klatkach na sekundę."],
-          [".with_looping(bool)", "bool", "Self", "Ustawia czy animacja zapętla się po ostatniej klatce."],
-          [".with_rotation(rad)", "f32", "Self", "Ustawia obrót duszka w radianach."],
-          [".with_color(color)", "Color", "Self", "Ustawia zabarwienie tint kolorem."],
-          [".play()", "brak", "()", "Startuje lub wznawia odtwarzanie animacji."],
-          [".pause()", "brak", "()", "Wstrzymuje odtwarzanie na obecnej klatce."],
-          [".stop()", "brak", "()", "Zatrzymuje animację i resetuje do klatki 0."],
-          [".reset()", "brak", "()", "Resetuje do klatki 0 zachowując stan playing."],
-          [".is_finished()", "brak", "bool", "true gdy niezapętlona animacja dobiegła końca."],
-          [".current_frame()", "brak", "usize", "Zwraca indeks aktualnie wyświetlanej klatki."],
-          [".set_frame(index)", "usize", "()", "Ręcznie ustawia klatkę o danym indeksie."],
-        ]
-      }
-    }
-  ]
+          [
+            ".with_fps(fps)",
+            "f32",
+            "Self",
+            "Ustawia prędkość animacji w klatkach na sekundę.",
+          ],
+          [
+            ".with_looping(bool)",
+            "bool",
+            "Self",
+            "Ustawia czy animacja zapętla się po ostatniej klatce.",
+          ],
+          [
+            ".with_rotation(rad)",
+            "f32",
+            "Self",
+            "Ustawia obrót duszka w radianach.",
+          ],
+          [
+            ".with_color(color)",
+            "Color",
+            "Self",
+            "Ustawia zabarwienie tint kolorem.",
+          ],
+          [
+            ".play()",
+            "brak",
+            "()",
+            "Startuje lub wznawia odtwarzanie animacji.",
+          ],
+          [
+            ".pause()",
+            "brak",
+            "()",
+            "Wstrzymuje odtwarzanie na obecnej klatce.",
+          ],
+          [
+            ".stop()",
+            "brak",
+            "()",
+            "Zatrzymuje animację i resetuje do klatki 0.",
+          ],
+          [
+            ".reset()",
+            "brak",
+            "()",
+            "Resetuje do klatki 0 zachowując stan playing.",
+          ],
+          [
+            ".is_finished()",
+            "brak",
+            "bool",
+            "true gdy niezapętlona animacja dobiegła końca.",
+          ],
+          [
+            ".current_frame()",
+            "brak",
+            "usize",
+            "Zwraca indeks aktualnie wyświetlanej klatki.",
+          ],
+          [
+            ".set_frame(index)",
+            "usize",
+            "()",
+            "Ręcznie ustawia klatkę o danym indeksie.",
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 export const bitmapFontDoc = {
   id: "bitmap-font",
   title: "22. 🔤 Wyraziste Fonty Retro (BitmapFont)",
   badge: "Pixel Perfection",
-  description: "Brak rozmyć i idealne dopasowanie do siatki pikseli dzięki BitmapFont generowanemu z TrueType z progiem alfa i Nearest filtering.",
+  description:
+    "Brak rozmyć i idealne dopasowanie do siatki pikseli dzięki BitmapFont generowanemu z TrueType z progiem alfa i Nearest filtering.",
   sections: [
     {
       id: "bitmap-font-overview",
@@ -229,9 +343,9 @@ let bitmap_font = BitmapFont::from_ttf(
 // 3. Użycie w widgecie UI Text z wyrazistością:
 let text_widget = Text::new("PUNKTY: 1250 — ŻYCIA: 3", vec2(10.0, 10.0), 16.0, WHITE)
     .with_bitmap_font(bitmap_font);`,
-          collapsible: false
-        }
-      ]
+          collapsible: false,
+        },
+      ],
     },
     {
       id: "bitmap-font-api",
@@ -239,21 +353,42 @@ let text_widget = Text::new("PUNKTY: 1250 — ŻYCIA: 3", vec2(10.0, 10.0), 16.0
       apiTable: {
         headers: ["Funkcja / Metoda", "Parametry", "Zwraca", "Opis"],
         rows: [
-          ["BitmapFont::from_ttf(font, id, size, charset)", "&Font, usize, u32, &str", "BitmapFont", "Biecze czcionkę TTF do wyrazistego atlasu bitmapowego z filtrem Nearest."],
-          ["BitmapFont::default_charset()", "brak", "&'static str", "Zwraca zestaw znaków ASCII (32..127) + polskie diakrytyki."],
-          ["register_font_id(path_or_name)", "&str", "usize", "Generuje unikalny identyfikator numeryczny fontu w rejestrze."],
-          ["text.with_bitmap_font(font)", "BitmapFont", "Text", "Podpina bitmap font do widgetu Text dla ostrego renderowania."],
-        ]
-      }
-    }
-  ]
+          [
+            "BitmapFont::from_ttf(font, id, size, charset)",
+            "&Font, usize, u32, &str",
+            "BitmapFont",
+            "Biecze czcionkę TTF do wyrazistego atlasu bitmapowego z filtrem Nearest.",
+          ],
+          [
+            "BitmapFont::default_charset()",
+            "brak",
+            "&'static str",
+            "Zwraca zestaw znaków ASCII (32..127) + polskie diakrytyki.",
+          ],
+          [
+            "register_font_id(path_or_name)",
+            "&str",
+            "usize",
+            "Generuje unikalny identyfikator numeryczny fontu w rejestrze.",
+          ],
+          [
+            "text.with_bitmap_font(font)",
+            "BitmapFont",
+            "Text",
+            "Podpina bitmap font do widgetu Text dla ostrego renderowania.",
+          ],
+        ],
+      },
+    },
+  ],
 };
 
 export const panelManagerDoc = {
   id: "panel-manager",
   title: "28. 🪟 Pulpit OS, Okna & Drag-and-Drop (PanelManager)",
   badge: "Advanced GUI",
-  description: "Menedżer ruchomych i skalowalnych okien pulpitu PanelManager, z-ordering (przenoszenie na wierzch), przeciąganie myszą i resize.",
+  description:
+    "Menedżer ruchomych i skalowalnych okien pulpitu PanelManager, z-ordering (przenoszenie na wierzch), przeciąganie myszą i resize.",
   sections: [
     {
       id: "panel-manager-overview",
@@ -306,9 +441,9 @@ let window_id = pm.add(
 
 // Wyciągnij okno na wierzch:
 pm.bring_to_front(window_id);`,
-          collapsible: false
-        }
-      ]
+          collapsible: false,
+        },
+      ],
     },
     {
       id: "panel-manager-api",
@@ -316,15 +451,50 @@ pm.bring_to_front(window_id);`,
       apiTable: {
         headers: ["Metoda / Funkcja", "Parametry", "Zwraca", "Opis"],
         rows: [
-          ["PanelManager::new()", "brak", "PanelManager", "Tworzy nowy menedżer okien pulpitu."],
-          ["pm.add(panel, rect)", "impl Panel, Rect", "PanelId", "Rejestruje okno w menedżerze i zwraca unikalne PanelId."],
-          ["pm.bring_to_front(id)", "PanelId", "()", "Przenosi okno na sam wierzch warstwy Z-index."],
-          ["pm.remove(id)", "PanelId", "Option<Box<dyn Panel>>", "Zamyka i usuwa okno wywołując on_close()."],
-          ["pm.get_rect(id)", "PanelId", "Option<Rect>", "Zwraca aktualną pozycję i rozmiar okna."],
-          ["panel.is_draggable()", "brak", "bool", "Domyślnie false. Nadpisz na true aby umożliwić przeciąganie."],
-          ["panel.is_resizable()", "brak", "bool", "Domyślnie false. Nadpisz na true aby umożliwić zmianę rozmiaru."],
-        ]
-      }
-    }
-  ]
+          [
+            "PanelManager::new()",
+            "brak",
+            "PanelManager",
+            "Tworzy nowy menedżer okien pulpitu.",
+          ],
+          [
+            "pm.add(panel, rect)",
+            "impl Panel, Rect",
+            "PanelId",
+            "Rejestruje okno w menedżerze i zwraca unikalne PanelId.",
+          ],
+          [
+            "pm.bring_to_front(id)",
+            "PanelId",
+            "()",
+            "Przenosi okno na sam wierzch warstwy Z-index.",
+          ],
+          [
+            "pm.remove(id)",
+            "PanelId",
+            "Option<Box<dyn Panel>>",
+            "Zamyka i usuwa okno wywołując on_close().",
+          ],
+          [
+            "pm.get_rect(id)",
+            "PanelId",
+            "Option<Rect>",
+            "Zwraca aktualną pozycję i rozmiar okna.",
+          ],
+          [
+            "panel.is_draggable()",
+            "brak",
+            "bool",
+            "Domyślnie false. Nadpisz na true aby umożliwić przeciąganie.",
+          ],
+          [
+            "panel.is_resizable()",
+            "brak",
+            "bool",
+            "Domyślnie false. Nadpisz na true aby umożliwić zmianę rozmiaru.",
+          ],
+        ],
+      },
+    },
+  ],
 };
